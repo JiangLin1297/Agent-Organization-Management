@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve, join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -100,6 +100,7 @@ ipcMain.handle('aom:command', async (event, value: unknown) => {
         break;
       }
       case 'send': runtime.send(data.conversation, data.text, data.attachments, data.private, data.member); break;
+      case 'copy': clipboard.writeText(data.text); break;
       case 'stop': runtime.stop(); break;
       case 'resume': runtime.resume(); break;
       case 'cancel': runtime.cancel(data.id); break;

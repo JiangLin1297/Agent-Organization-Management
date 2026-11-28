@@ -21,6 +21,7 @@ export const command = z.discriminatedUnion('op', [
   z.object({ op: z.literal('artifact'), conversation: id, id }),
   z.object({ op: z.literal('send'), conversation: id, member: id.optional(),
     private: z.boolean(), text: body, attachments: z.array(id).max(4) }),
+  z.object({ op: z.literal('copy'), text: z.string().max(32_000) }),
   z.object({ op: z.literal('stop') }),
   z.object({ op: z.literal('resume') }),
   z.object({ op: z.literal('cancel'), id }),

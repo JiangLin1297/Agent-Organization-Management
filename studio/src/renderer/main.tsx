@@ -28,10 +28,11 @@ function Avatar({ name, user = false }: { name: string; user?: boolean }) {
 }
 
 function Copy({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  return <IconButton name={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy text'} onClick={() => {
-    void navigator.clipboard.writeText(text).then(() => setCopied(true), () => setCopied(false));
-  }}/>;
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  return <IconButton name={status === 'copied' ? 'check' : 'copy'}
+    label={status === 'copied' ? 'Copied' : status === 'failed' ? 'Copy failed, retry' : 'Copy text'} onClick={() => {
+      void window.aom.run({ op: 'copy', text }).then(result => setStatus(result.ok ? 'copied' : 'failed'), () => setStatus('failed'));
+    }}/>;
 }
 
 function RichText({ text }: { text: string }) {

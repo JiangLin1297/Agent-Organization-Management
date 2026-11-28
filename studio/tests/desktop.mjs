@@ -87,7 +87,12 @@ try {
   await page.getByRole('textbox', { name: 'Message to the team' }).press('Enter');
   await expect(page.getByText('Received your message in the simulated workspace.')).toBeVisible();
   if (output) await page.screenshot({ path: resolve(output, 'aom-studio-narrow.png'), animations: 'disabled' });
-  console.log('Electron UI passed: setup, roster edit, attachment and artifact, simulated dispatch and return, dark mode, persistence, stop/resume, narrow layout and private keyboard send.');
+  await page.getByRole('textbox', { name: 'Message to the team' }).fill('Copy example\n\n```js\nconst aom = 42;\n```');
+  await page.getByRole('textbox', { name: 'Message to the team' }).press('Enter');
+  await expect(page.locator('.your-message pre')).toHaveText('const aom = 42;\n');
+  await page.locator('.your-message').filter({ has: page.locator('pre') }).getByRole('button', { name: 'Copy text' }).click();
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('const aom = 42;');
+  console.log('Electron UI passed: setup, roster edit, attachment and artifact, simulated dispatch and return, dark mode, persistence, stop/resume, narrow layout, private keyboard send and code copy.');
 } finally {
   await app.close();
   rmSync(profile, { recursive: true, force: true });
