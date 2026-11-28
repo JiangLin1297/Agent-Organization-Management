@@ -75,7 +75,13 @@ try {
   await page.getByRole('button', { name: 'Stop all team execution' }).click();
   await expect(page.getByRole('button', { name: 'Resume team' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume team' }).click();
+  if (await page.getByRole('button', { name: 'Show sidebar' }).isVisible()) {
+    await page.getByRole('button', { name: 'Show sidebar' }).click();
+  }
   await page.getByRole('button', { name: 'Hide sidebar' }).click();
+  if (await page.getByRole('button', { name: 'Show team panel' }).isVisible()) {
+    await page.getByRole('button', { name: 'Show team panel' }).click();
+  }
   await page.getByRole('button', { name: 'Close team panel' }).click();
   await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(520, 760); });
   await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(740);
