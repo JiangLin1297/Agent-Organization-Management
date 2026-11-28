@@ -6,12 +6,14 @@ import { _electron as electron, expect } from '@playwright/test';
 
 const profile = mkdtempSync(join(tmpdir(), 'aom-desktop-'));
 const output = process.env.AOM_SCREENSHOTS;
+const installed = process.env.AOM_INSTALLED_EXE;
 const clientFlags = process.env.AOM_HEADLESS_TEST === '1'
   ? ['--ozone-platform=headless', '--screen-info={0,0 1440x1000}', '--disable-gpu', '--disable-dev-shm-usage', '--no-sandbox'] : [];
 
 async function launch() {
   const app = await electron.launch({
-    args: [...clientFlags, `--user-data-dir=${profile}`, '.', '--aom-ui-test'],
+    executablePath: installed,
+    args: [...clientFlags, `--user-data-dir=${profile}`, ...(installed ? [] : ['.', '--aom-ui-test'])],
     cwd: process.cwd(),
     timeout: 20_000,
   });

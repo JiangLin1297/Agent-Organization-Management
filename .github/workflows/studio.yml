@@ -41,6 +41,21 @@ jobs:
       - name: Build unsigned Windows installer
         if: runner.os == 'Windows'
         run: npm run package:win -- --publish never
+      - name: Install and verify the packaged application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem release -Filter '*Setup*.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'Windows installer not found' }
+          $installRoot = Join-Path $env:RUNNER_TEMP 'AOM Studio installed'
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList @('/S', "/D=$installRoot") -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "Installer exit code $($process.ExitCode)" }
+          $env:AOM_INSTALLED_EXE = Join-Path $installRoot 'AOM Studio.exe'
+          $claude = Join-Path $installRoot 'resources/app.asar.unpacked/node_modules/@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe'
+          if (-not (Test-Path $env:AOM_INSTALLED_EXE) -or -not (Test-Path $claude)) {
+            throw 'The installed application or bundled Claude runtime is missing'
+          }
+          npm run test:desktop
       - name: Upload Windows installer
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
