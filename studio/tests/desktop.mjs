@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { _electron as electron, expect } from '@playwright/test';
+
+const profile = mkdtempSync(join(tmpdir(), 'aom-desktop-'));
+const output = process.env.AOM_SCREENSHOTS;
+const clientFlags = process.env.AOM_HEADLESS_TEST === '1'
+  ? ['--ozone-platform=headless', '--screen-info={0,0 1440x1000}', '--disable-gpu', '--disable-dev-shm-usage', '--no-sandbox'] : [];
+
+async function launch() {
+  const app = await electron.launch({
+    args: [...clientFlags, `--user-data-dir=${profile}`, '.', '--aom-ui-test'],
+    cwd: process.cwd(),
+    timeout: 20_000,
+  });
+  return { app, page: await app.firstWindow() };
+}
+
+let { app, page } = await launch();
+try {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await expect(page.getByRole('heading', { name: 'Build your AI team' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create a project', exact: true }).click();
+  await page.getByLabel('Organization name').fill('Northline Lab');
+  await page.getByLabel('Project name').fill('Project Atlas');
+  await page.getByLabel('Use a simulated team').check();
+  await page.getByRole('dialog').getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'What should the team work on?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Organization', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).last().click();
+  await page.getByLabel('Role', { exact: true }).fill('Project researcher');
+  await page.getByLabel('Responsibilities').fill('Prepare short checklists and report findings.');
+  await page.getByRole('button', { name: 'Save member' }).click();
+  await expect(page.getByText('Project researcher · Simulation')).toBeVisible();
+  await page.getByRole('button', { name: 'New conversation', exact: true }).first().click();
+  const breadcrumb = page.getByRole('heading', { name: 'What should the team work on?' });
+  await expect(breadcrumb).toBeVisible();
+
+  const file = join(profile, 'brief.md');
+  const exported = join(profile, 'export.md');
+  writeFileSync(file, '# Sample brief\nUse a disposable test project.');
+  await app.evaluate(({ dialog }, paths) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [paths.file] });
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: paths.exported });
+  }, { file, exported });
+  await page.getByRole('button', { name: 'Attach a text file' }).click();
+  await expect(page.getByText('brief.md', { exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Message to the team' }).fill('Mira, ask Rowan to draft a short project kickoff checklist. Summarize the result here.');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByRole('heading', { name: 'Team handoff complete' })).toBeVisible();
+  await expect(page.getByText('assigned work to')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'task-result.md' })).toBeVisible();
+  await page.getByRole('button', { name: 'task-result.md' }).click();
+  await expect.poll(() => {
+    try { return readFileSync(exported, 'utf8').includes('simulated result'); } catch { return false; }
+  }).toBe(true);
+  if (output) {
+    mkdirSync(output, { recursive: true });
+    await page.locator('.transcript').evaluate(element => { element.scrollTop = 0; });
+    await page.screenshot({ path: resolve(output, 'aom-studio-light.png'), animations: 'disabled' });
+  }
+
+  await page.getByRole('button', { name: 'Toggle appearance' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  if (output) await page.screenshot({ path: resolve(output, 'aom-studio-dark.png'), animations: 'disabled' });
+  assert.deepEqual(errors, []);
+  await app.close();
+
+  ({ app, page } = await launch());
+  await expect(page.getByRole('heading', { name: 'Team handoff complete' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: 'Stop all team execution' }).click();
+  await expect(page.getByRole('button', { name: 'Resume team' })).toBeVisible();
+  await page.getByRole('button', { name: 'Resume team' }).click();
+  await page.getByRole('button', { name: 'Hide sidebar' }).click();
+  await page.getByRole('button', { name: 'Close team panel' }).click();
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(520, 760); });
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(740);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await page.getByRole('button', { name: '@ Team lead' }).click();
+  await page.getByRole('group', { name: 'Choose recipient' }).getByRole('button', { name: /Rowan/ }).click();
+  await page.getByLabel('Private turn').check();
+  await page.getByRole('textbox', { name: 'Message to the team' }).fill('Private note for Rowan');
+  await page.getByRole('textbox', { name: 'Message to the team' }).press('Enter');
+  await expect(page.getByText('Received your message in the simulated workspace.')).toBeVisible();
+  if (output) await page.screenshot({ path: resolve(output, 'aom-studio-narrow.png'), animations: 'disabled' });
+  console.log('Electron UI passed: setup, roster edit, attachment and artifact, simulated dispatch and return, dark mode, persistence, stop/resume, narrow layout and private keyboard send.');
+} finally {
+  await app.close();
+  rmSync(profile, { recursive: true, force: true });
+}

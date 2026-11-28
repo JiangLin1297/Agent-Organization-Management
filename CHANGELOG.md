@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.1
+
+- Add the local Electron workspace with light/dark themes, projects, conversations, roster editor, attachments and task status.
+- Add Codex app-server and Claude Agent SDK adapters with native catalog discovery and scoped organization tools.
+- Persist tasks, messages, approvals, artifacts and provider references in SQLite. Add bounded dispatch, automatic result return, stop, explicit retry and restart recovery.
+- Add a clearly labeled simulation, desktop and protocol tests, and unsigned installer builds.
+- Live Codex-to-Claude collaboration and interactive Windows installation are pending. See the [verification record](docs/development/v0.1-verification.md).
+
 ## Unreleased — Studio direction (2026-11-29)
 
 - Reposition AOM as a research-and-product project.

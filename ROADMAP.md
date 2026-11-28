@@ -4,7 +4,7 @@ Separate product versioning (0.x) from research versioning (V5.5 and later). No 
 
 | Milestone | Deliverable | State |
 |---|---|---|
-| V0.1 | Chat-first Windows desktop; Codex + second real CLI adapter; roles/model selection; persisted messages; autonomous bounded task handoff; approvals | Planned |
+| V0.1 | Chat-first Windows desktop; Codex + second real CLI adapter; roles/model selection; persisted messages; autonomous bounded task handoff; approvals | Pre-alpha, live verification pending |
 | V0.2 | Custom roles, reusable lineups, org chart, richer permission controls | Planned |
 | V0.3 | Model/agent catalog, source-aware benchmarks, role fit and filters | Planned |
 | V0.4 | Project board, artifacts, review, budgets, performance | Planned |
