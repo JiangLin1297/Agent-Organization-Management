@@ -2,18 +2,18 @@
 
 **Build your AI organization.** [中文](README.md)
 
-AOM is an open research-and-product project exploring how management science can inform heterogeneous AI agent collaboration. Studio is the planned local-first workspace for assembling teams of existing agents, assigning roles, and coordinating real work across supported clients.
+AOM is an open research-and-product project exploring how management science can inform heterogeneous AI agent collaboration. Studio is a local-first workspace for assembling teams of existing agents, assigning roles, and coordinating real work across supported clients.
 
-**Status: planning. Studio is not implemented or released yet.** Historical V5.5 research is preserved unchanged at [research/v5.5](research/v5.5/README_EN.md).
+**Status: V0.1 pre-alpha.** The desktop workspace and durable routing are implemented. Live cross-client inference is pending verification. Historical V5.5 research is preserved unchanged at [research/v5.5](research/v5.5/README_EN.md).
 
-## Product direction
+## Included and planned
 
 - Chat-first workspace with private and group conversations, mentions, streaming, task handoffs and human intervention.
 - Role and organization editor: separate role, client, model, tools and permissions.
 - Future talent catalog: sourced model/agent benchmarks, cost, speed and actual role performance, with provenance and uncertainty.
 - Future project management: deliverables, reviews, budgets and organizational learning.
 
-The first implementation targets Windows and supported local CLI/client protocols. Codex app-server is the first real adapter; a second supported independent client is required to demonstrate heterogeneous collaboration. Doubao Work / Feishu integration is a feasibility investigation, not a supported feature yet. Reuse official authentication only; subscriptions and model availability remain provider-dependent.
+The pre-alpha implements Codex app-server and the Claude Agent SDK adapters. The bundled simulation provides a provider-free walkthrough. See the [Studio guide](studio/README.md) for development and installers and the [verification record](docs/development/v0.1-verification.md) for actual evidence.
 
 ## Documentation
 

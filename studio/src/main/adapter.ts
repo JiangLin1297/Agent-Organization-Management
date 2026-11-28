@@ -1,0 +1,18 @@
+import type { Artifact, Discovery, Member, Project, Task } from '../shared/domain.js';
+
+export interface Run {
+  member: Member;
+  task: Task;
+  project: Project;
+  prompt: string;
+  attachments: { artifact: Artifact; text: string }[];
+  signal: AbortSignal;
+  delta(text: string): void;
+  reference(id: string): void;
+  tool(name: string, args: unknown, callId: string): Promise<unknown>;
+  approval(description: string, approvable: boolean): Promise<boolean>;
+}
+export interface Adapter {
+  discover(): Promise<Discovery>;
+  run(run: Run): Promise<string>;
+}

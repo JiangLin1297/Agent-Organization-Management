@@ -28,3 +28,11 @@ Local SQLite migrations, foreign keys, transaction and idempotency; attachments 
 ## Acceptance
 
 See product MVP and handoff. Exact integration choice may change after verifying protocol; document deviations, tradeoffs and tested capabilities.
+
+## V0.1 implementation
+
+The Electron main process owns application state. A sandboxed preload exposes a validated IPC command surface to React. SQLite schema version 1 uses scoped foreign keys, a WAL and a transactional tool receipt table. Attachments and generated Markdown results live under the application data directory. Each automated trace is limited to four recipient hops, twelve turns and three minutes from its originating request. At most three recipients run concurrently, with one active turn per member. Terminal and provider states are kept for review.
+
+Codex uses stdio app-server dynamic tools. Claude uses its official Agent SDK and an in-process MCP server. Both invoke the same runtime tool handler with the active task bound by the host. ACP is deferred until a third adapter can be compared against the existing contract. There is no listening MCP server. The adapters open fresh native sessions for each turn and supply a bounded subset of previously visible messages. Session references are retained for audit and troubleshooting. Native session resume is deferred.
+
+The pre-alpha restricts unattended work to collaboration and text/artifact output. Claude built-in tools are disabled. Codex requests read-only mode, with shell, web search and external MCP disabled by Studio configuration. Native requests that would add privileges are shown and declined under the project policy. Organization approval grants only a human decision inside that turn. Host-level isolation and native policy enforcement need further validation on Windows before write or command execution can be enabled.
