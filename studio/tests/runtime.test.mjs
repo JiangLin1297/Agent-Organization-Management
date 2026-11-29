@@ -219,3 +219,49 @@ test('simulation cannot be added to a real project and renderer IPC enforces inp
   assert.equal(command.safeParse({ op: 'send', conversation: 'unknown' }).success, false);
   assert.equal(command.safeParse({ op: 'approve', id: randomUUID(), allow: 'yes' }).success, false);
 });
+
+test('chief drafts prompts, waits for confirmation, dispatches edited work and summarizes result once', async t => {
+  const executions = [];
+  const fixture = setup(t, async run => {
+    executions.push(run.task.reason);
+    if (run.task.reason === 'briefing') {
+      await assert.rejects(run.tool('send_message', { member: fixture.worker.id, text: 'Premature' }, 'invalid'), /only draft/);
+      return JSON.stringify([{ member: fixture.worker.id, rolePrompt: 'Original role', taskPrompt: 'Original task' }]);
+    }
+    assert.match(run.task.text, /worker-result/);
+    return 'chief-summary';
+  }, { worker: async run => {
+    executions.push(run.task.reason);
+    assert.match(run.prompt, /Edited task/);
+    assert.match(run.prompt, /Edited role/);
+    return 'worker-result';
+  } });
+  const { runtime, conversation, project, lead, worker } = fixture;
+  runtime.setChief(project.id, lead.id);
+  const draft = runtime.draftBriefs(conversation, 'Draft a plan');
+  await until(() => runtime.snapshot(conversation).tasks[0].status === 'done');
+  assert.deepEqual(executions, ['briefing']);
+  const resumed = fixture.restart();
+  assert.equal(resumed.snapshot().projects[0].chief, lead.id);
+  assert.equal(resumed.snapshot(conversation).tasks[0].briefs[0].taskPrompt, 'Original task');
+  const edited = [{ member: worker.id, rolePrompt: 'Edited role', taskPrompt: 'Edited task' }];
+  resumed.dispatchBriefs(conversation, draft.id, edited, true);
+  assert.throws(() => resumed.dispatchBriefs(conversation, draft.id, edited, true), /already dispatched/);
+  await until(() => resumed.snapshot(conversation).messages.some(message => message.text === 'chief-summary'));
+  assert.deepEqual(executions, ['briefing', 'briefed', 'result']);
+  assert.equal(resumed.snapshot().members.find(member => member.id === worker.id).instructions, 'Edited role');
+  assert.equal(resumed.snapshot(conversation).artifacts.length, 1);
+});
+
+test('chief rejects cross-conversation approval and model-invented foreign recipients', async t => {
+  const fixture = setup(t, async () => JSON.stringify([{ member: randomUUID(), rolePrompt: '', taskPrompt: 'Do it' }]));
+  const { runtime, conversation, project, lead, worker } = fixture;
+  runtime.setChief(project.id, lead.id);
+  const draft = runtime.draftBriefs(conversation, 'Bad draft');
+  await until(() => runtime.snapshot(conversation).tasks[0].status === 'failed');
+  assert.match(runtime.snapshot(conversation).tasks[0].error, /out-of-project/);
+  const other = runtime.conversation(project.id, 'Other conversation');
+  assert.throws(() => runtime.dispatchBriefs(other.id, draft.id, [{
+    member: worker.id, rolePrompt: '', taskPrompt: 'Do it',
+  }], false), /unavailable/);
+});

@@ -1,4 +1,4 @@
-# AOM Studio 0.1 pre-alpha
+# AOM Studio 0.2 pre-alpha
 
 ## Start from source
 
@@ -11,6 +11,18 @@ npm run dev
 ```
 
 Create an organization and a project. A real project asks you to choose a folder that you trust. To walk through the interface without sending data to model providers, choose **Use a simulated team** in the setup dialog. Simulation projects have two sample members and display **Simulation** in the transcript.
+
+## Connections and team briefings
+
+Open **Settings → Client connections**. **Sign in with ChatGPT** starts the official browser flow on the native Codex CLI. Return to Studio and select **Check Codex connection** to load the account's supported Codex models. The terminal command `codex login` remains available. This route uses native Codex account authorization.
+
+For DeepSeek, GLM, Qwen or Doubao, enter the provider key and a valid model or inference endpoint ID for that account. Extra IDs are optional. Studio uses the first model as the default. A direct API test makes one short provider request. The Claude Code test uses the same DeepSeek or GLM credential via that provider's Anthropic-compatible endpoint, with a separate local client profile. It requires no Anthropic account. A provider's CLI plan and general API may use different quotas, endpoints or entitlements. Check the channel and model supplied by your provider.
+
+Provider secrets stay in the desktop main process after submission. On an OS with a secure credential store, Studio encrypts saved settings. When the store is unavailable, the credentials live only for the active Studio session. **Forget saved connection** removes the local stored credential for both modes of a provider.
+
+In **Organization**, add members, choose their client and model, then select **Chief assistant**. In the chat composer, enter a project objective and click **Draft team briefs**. Review each recipient, role prompt and task brief. Optionally save the approved role prompts to the roster. **Confirm and dispatch** sends one job to each included member. Results and failures are preserved, and the assistant produces one summary when the approved batch completes. Use a simulation project to exercise the workflow without consuming provider quota.
+
+See [V0.2 connection verification](../docs/development/v0.2-connections.md) for supported channels and live acceptance.
 
 ## Connect native clients
 
@@ -35,7 +47,7 @@ npm run package -- --linux deb --publish never
 npm run package -- --mac dmg --publish never
 ```
 
-Artifacts are written under `studio/release/`. On Windows, run the unsigned NSIS setup executable. On a Debian-family distribution, use `sudo apt install ./release/aom-studio_0.1.0-alpha.1_amd64.deb` from `studio/`. The platform-specific Claude dependencies come from the locked npm packages, so build on the target OS. Signing, notarization and macOS runtime verification are pending. GitHub Actions is configured to retain the Windows installer when its Windows job passes.
+Artifacts are written under `studio/release/`. On Windows, run the unsigned NSIS setup executable. On a Debian-family distribution, use `sudo apt install ./release/aom-studio_0.2.0-alpha.1_amd64.deb` from `studio/`. The platform-specific Claude dependencies come from the locked npm packages, so build on the target OS. Signing, notarization and macOS runtime verification are pending. GitHub Actions is configured to retain the Windows installer when its Windows job passes.
 
 ## Tests
 

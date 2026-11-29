@@ -182,3 +182,18 @@ h3 { font-size: 14px; font-weight: 650; }
   .reading-column { padding: 19px 14px 8px; }
   .team-panel { background: var(--base); }
 }
+
+.connection-card { display: grid; gap: 8px; }
+.connection-card p { margin: 0; }
+.connection-form { display: grid; gap: 10px; }
+.connection-form label, .brief-review label:not(.check) { display: grid; gap: 5px; font-size: 13px; }
+.connection-form input, .field, .brief-review textarea {
+  width: 100%; padding: 8px; border: 1px solid var(--strong-line); border-radius: 7px; background: var(--base);
+}
+.field { width: auto; min-width: min(160px, 40%); }
+.row-wrap { flex-wrap: wrap; }
+.brief-review { display: grid; gap: 10px; }
+.brief-review fieldset { display: grid; gap: 8px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
+.brief-review legend { font-weight: 650; }
+.brief-review textarea { resize: vertical; }
+.brief-review > button { justify-self: start; }

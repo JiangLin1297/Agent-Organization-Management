@@ -256,3 +256,64 @@ export function createCodexAdapter(command = executable(), prefix: string[] = []
 }
 
 export const codexAdapter = createCodexAdapter();
+
+const loginResult = z.object({ type: z.literal('chatgpt'), loginId: z.string(), authUrl: z.url() });
+const loginComplete = z.object({ loginId: z.string(), success: z.boolean() });
+
+export function isCodexAuthorizationUrl(value: string) {
+  const url = URL.parse(value);
+  return Boolean(url && ['https://auth.openai.com', 'https://auth0.openai.com', 'https://chatgpt.com'].includes(url.origin) &&
+    !url.username && !url.password);
+}
+
+export class CodexConnection {
+  private server?: AppServer;
+  private timer?: NodeJS.Timeout;
+  private loginId?: string;
+  state: import('../shared/domain.js').ConnectionState = { state: 'idle', detail: 'Connect using your ChatGPT account.' };
+
+  constructor(private openBrowser: (url: string) => Promise<void>, private command = executable(), private prefix: string[] = []) {}
+
+  async start() {
+    if (this.server) return this.state;
+    const rpc = new AppServer(this.command, this.prefix);
+    this.server = rpc;
+    this.state = { state: 'waiting', detail: 'Starting Codex authorization…' };
+    rpc.exit = () => {
+      if (this.server === rpc) this.finish('failed', 'Codex closed the authorization session. Check CLI installation and local permissions.');
+    };
+    rpc.event = packet => {
+      if (packet.method !== 'account/login/completed' || this.server !== rpc) return;
+      const result = loginComplete.safeParse(packet.params);
+      if (result.success && result.data.loginId === this.loginId) {
+        this.finish(result.data.success ? 'connected' : 'failed', result.data.success
+          ? 'ChatGPT authorization completed. Check connection to load your Codex models.'
+          : 'ChatGPT authorization did not complete. Try again.');
+      }
+    };
+    try {
+      await rpc.start();
+      const result = loginResult.parse(await rpc.call('account/login/start', { type: 'chatgpt' }));
+      if (!isCodexAuthorizationUrl(result.authUrl)) throw new Error('Unexpected authorization origin');
+      if (this.server !== rpc) return this.state;
+      this.loginId = result.loginId;
+      this.state = { state: 'waiting', detail: 'Complete ChatGPT sign-in in your browser, then return to AOM.' };
+      this.timer = setTimeout(() => this.finish('failed', 'ChatGPT sign-in timed out. Connect again.'), 5 * 60_000);
+      await this.openBrowser(result.authUrl);
+    } catch {
+      if (this.server === rpc) this.finish('failed', 'Could not start ChatGPT sign-in. Confirm Codex CLI can start, or run codex login in your terminal.');
+    }
+    return this.state;
+  }
+
+  cancel() { this.finish('idle', 'ChatGPT sign-in was cancelled.'); }
+
+  private finish(state: typeof this.state.state, detail: string) {
+    clearTimeout(this.timer);
+    const rpc = this.server;
+    this.server = undefined;
+    this.loginId = undefined;
+    this.state = { state, detail };
+    rpc?.close();
+  }
+}

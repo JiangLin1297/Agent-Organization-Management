@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-alpha.1
+
+- Add official ChatGPT browser authorization for native Codex.
+- Add DeepSeek, GLM, Qwen and Doubao model connections, and Claude Code modes backed by DeepSeek and GLM.
+- Add project-level chief assistant selection, editable per-member briefs, confirmed dispatch and consolidated results.
+- Add protocol, provider and desktop acceptance coverage. Live account validation and enterprise Doubao Work remain open.
+
 ## 0.1.0-alpha.1
 
 - Add the local Electron workspace with light/dark themes, projects, conversations, roster editor, attachments and task status.
