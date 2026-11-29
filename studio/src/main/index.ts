@@ -116,9 +116,13 @@ ipcMain.handle('aom:command', async (event, value: unknown) => {
           if (picked.canceled) break;
           root = picked.filePaths[0];
         }
-        result = runtime.project(data.organization, data.name, resolve(root), data.demo);
+        result = runtime.project(data.organization, data.name, resolve(root), data.demo, data.emptyRoster);
         break;
       }
+      case 'project-options': result = await runtime.projectOptions(data.conversation); break;
+      case 'plan-project': await runtime.planProject(data.conversation, data.goal, data.client, data.model); break;
+      case 'approve-project': await runtime.approveProject(data.conversation, data.run, data.plan, data.budget); break;
+      case 'cancel-project': runtime.cancelProject(data.conversation, data.run); break;
       case 'attachment': {
         const picked = await dialog.showOpenDialog(window, { title: 'Attach a UTF-8 text file', properties: ['openFile'],
           filters: [{ name: 'Text and code', extensions: ['md', 'txt', 'csv', 'json', 'ts', 'js', 'py', 'log', 'yaml', 'yml'] }] });

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0-alpha.1
+
+- Plan a project from an empty roster and inspect its proposed reporting chart.
+- Approve the model assignments and run budget, then execute approved dependencies and independent reviews with bounded rework.
+- Add downloadable Markdown outputs in the original project chat and provider-reported token counts where available.
+- Preserve proposals and interrupted history across restarts.
+
 ## 0.2.0-alpha.1
 
 - Add official ChatGPT browser authorization for native Codex.

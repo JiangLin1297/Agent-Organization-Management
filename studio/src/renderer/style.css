@@ -197,3 +197,25 @@ h3 { font-size: 14px; font-weight: 650; }
 .brief-review legend { font-weight: 650; }
 .brief-review textarea { resize: vertical; }
 .brief-review > button { justify-self: start; }
+
+.project-work { border: 1px solid var(--strong-line); border-radius: 12px; padding: 15px; margin: 12px 0; display: grid; gap: 10px; }
+.project-work > p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.work-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.work-title span { color: var(--muted); font-size: 12px; }
+.work-approval { display: grid; gap: 10px; }
+.work-approval h4 { margin: 4px 0; }
+.work-approval button { justify-self: start; }
+.work-approval input, .work-model select { background: var(--base); border: 1px solid var(--strong-line); border-radius: 6px; padding: 6px; }
+.work-approval input { width: 68px; margin-left: 6px; }
+.work-model { display: grid; grid-template-columns: minmax(90px, 35%) minmax(0, 1fr); align-items: center; gap: 8px; margin-top: 8px; }
+.org-chart, .org-chart ul { list-style: none; padding: 0; margin: 0; }
+.org-chart ul { margin-left: 12px; padding-left: 15px; border-left: 1px solid var(--strong-line); }
+.org-chart li { position: relative; margin: 7px 0; }
+.org-chart ul > li::before { content: ''; position: absolute; width: 15px; border-top: 1px solid var(--strong-line); top: 17px; left: -15px; }
+.org-person { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.org-person summary span, .org-person summary small { display: inline-block; margin-left: 8px; color: var(--muted); }
+.org-person p, .work-steps p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.work-steps { padding-left: 20px; margin: 0; display: grid; gap: 10px; }
+.work-steps details { margin-top: 5px; }
+.work-steps summary, .work-details > summary, .work-approval summary { cursor: pointer; }
+.work-result { white-space: pre-wrap; max-height: 15em; overflow: auto; }

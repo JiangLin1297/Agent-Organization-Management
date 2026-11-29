@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { plannerClient, projectPlan, runBudget, type FlowWork, type ProjectRun, type TokenUsage } from './project-run.js';
 import { providers, realClients } from './connections.js';
 
 export const client = z.enum([...realClients, 'mock']);
@@ -21,7 +22,7 @@ export const memberInput = z.object({
 export const command = z.discriminatedUnion('op', [
   z.object({ op: z.literal('snapshot'), conversation: id.optional() }),
   z.object({ op: z.literal('organization'), name: title }),
-  z.object({ op: z.literal('project'), organization: id, name: title, demo: z.boolean() }),
+  z.object({ op: z.literal('project'), organization: id, name: title, demo: z.boolean(), emptyRoster: z.boolean().optional() }),
   z.object({ op: z.literal('conversation'), project: id, name: title }),
   z.object({ op: z.literal('member'), data: memberInput }),
   z.object({ op: z.literal('remove'), id }),
@@ -39,6 +40,10 @@ export const command = z.discriminatedUnion('op', [
   z.object({ op: z.literal('artifact'), conversation: id, id }),
   z.object({ op: z.literal('send'), conversation: id, member: id.optional(),
     private: z.boolean(), text: body, attachments: z.array(id).max(4) }),
+  z.object({ op: z.literal('project-options'), conversation: id }),
+  z.object({ op: z.literal('plan-project'), conversation: id, goal: body, client: plannerClient, model: z.string().max(200) }),
+  z.object({ op: z.literal('approve-project'), conversation: id, run: id, plan: projectPlan, budget: runBudget }),
+  z.object({ op: z.literal('cancel-project'), conversation: id, run: id }),
   z.object({ op: z.literal('copy'), text: z.string().max(32_000) }),
   z.object({ op: z.literal('stop') }),
   z.object({ op: z.literal('resume') }),
@@ -57,9 +62,9 @@ export interface Artifact { id: string; conversation: string; name: string; byte
 export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
 export interface Task {
   id: string; conversation: string; member: string; sender?: string; parent?: string;
-  trace: string; path: string[]; reason: 'user' | 'message' | 'assignment' | 'result' | 'briefing' | 'briefed';
+  trace: string; path: string[]; reason: 'user' | 'message' | 'assignment' | 'result' | 'briefing' | 'briefed' | 'project';
   text: string; attachments: string[]; private: boolean; status: TaskStatus;
-  deadline: number; attempt: number; result?: string; error?: string; providerRef?: string; rolePrompt?: string; briefs?: BriefEntry[]; dispatched?: boolean;
+  deadline: number; attempt: number; result?: string; error?: string; providerRef?: string; flow?: FlowWork; usage?: TokenUsage; rolePrompt?: string; briefs?: BriefEntry[]; dispatched?: boolean;
 }
 export interface Message {
   id: string; conversation: string; member?: string; sender: string; recipient?: string;
@@ -76,11 +81,11 @@ export interface Discovery { ready: boolean; detail: string; models: Model[] }
 export interface Snapshot {
   organizations: Organization[]; projects: Project[]; conversations: Conversation[];
   members: Member[]; tasks: Task[]; messages: Message[];
-  approvals: Approval[]; artifacts: Artifact[]; stopped: boolean; activity: string[];
+  projectRuns: ProjectRun[]; approvals: Approval[]; artifacts: Artifact[]; stopped: boolean; activity: string[];
   streams: { task: string; conversation: string; member: string; text: string }[];
 }
 export interface ConnectionState { state: 'idle' | 'waiting' | 'connected' | 'failed'; detail: string }
-export type Result = ConnectionState | Snapshot | Discovery | Organization | Project | Conversation | Member | Artifact | null;
+export type Result = { candidates: import('./project-run.js').Candidate[] } | ConnectionState | Snapshot | Discovery | Organization | Project | Conversation | Member | Artifact | null;
 export interface DesktopApi {
   run(command: Command): Promise<{ ok: true; value: Result } | { ok: false; error: string }>;
   subscribe(listener: () => void): () => void;
