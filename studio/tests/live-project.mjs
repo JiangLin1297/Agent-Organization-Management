@@ -25,7 +25,7 @@ if (!codex.ready || !key) {
   }, join(root, 'artifacts'));
   const org = runtime.organization('Disposable verification');
   const project = runtime.project(org.id, 'Text project', root, false, true);
-  const conversation = runtime.snapshot().conversations[0].id;
+  const conversation = runtime.snapshot().conversations.find(item => item.project === project.id).id;
   async function waitFor(status) {
     const end = Date.now() + 480_000;
     while (Date.now() < end) {
