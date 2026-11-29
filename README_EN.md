@@ -1,36 +1,47 @@
-# AOM Studio — Agent Organizational Management
+# AOM Studio
 
-**Build your AI organization.** [中文](README.md)
+**Define the goal in one project conversation, assemble an AI team, and receive reviewed deliverables.**
 
-AOM is an open research-and-product project exploring how management science can inform heterogeneous AI agent collaboration. Studio is the planned local-first workspace for assembling teams of existing agents, assigning roles, and coordinating real work across supported clients.
+AOM (Agent Organizational Management) includes the **AOM Studio** desktop app and the [V5.5 research archive](research/README.md). Studio coordinates different AI clients and keeps the roster, approvals, task dependencies, reviews, and deliverables visible to the user.
 
-**Status: planning. Studio is not implemented or released yet.** Historical V5.5 research is preserved unchanged at [research/v5.5](research/v5.5/README_EN.md).
+[简体中文](README.md) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
-## Product direction
+## Try the 0.3 preview
 
-- Chat-first workspace with private and group conversations, mentions, streaming, task handoffs and human intervention.
-- Role and organization editor: separate role, client, model, tools and permissions.
-- Future talent catalog: sourced model/agent benchmarks, cost, speed and actual role performance, with provenance and uncertainty.
-- Future project management: deliverables, reviews, budgets and organizational learning.
+[Windows x64 installer](https://github.com/JiangLin1297/Agent-Organization-Management/actions/runs/46246835117/artifacts/15304841152) · [Source and draft PR #5](https://github.com/JiangLin1297/Agent-Organization-Management/pull/5) · [Screenshots and verification](https://github.com/JiangLin1297/Agent-Organization-Management/blob/9b78820a45bfafc4247843a3e4bf6be3e18bb800/docs/development/v0.3-project-workflow.md)
 
-The first implementation targets Windows and supported local CLI/client protocols. Codex app-server is the first real adapter; a second supported independent client is required to demonstrate heterogeneous collaboration. Doubao Work / Feishu integration is a feasibility investigation, not a supported feature yet. Reuse official authentication only; subscriptions and model availability remain provider-dependent.
+**The installable preview is `0.3.0-alpha.1`.** Its implementation is under review in draft PRs #3–#5. The default branch hosts the documentation and research archive. Extract the unsigned Windows CI artifact and run the installer. If the CI artifact has expired, use the [source build guide](studio/README.md).
 
-## Documentation
+1. Create a project and select **Use a simulated team** and **Start with an empty roster**.
+2. Enter a goal in the project conversation and select **Plan project**.
+3. Review the reporting structure, models, dependencies, and acceptance criteria. Select **Approve team and budget**. Studio runs the approved work, supports independent review and one revision, and posts downloadable Markdown deliverables in the same conversation.
 
-| Document | Purpose |
-|---|---|
-| [Vision](docs/product/vision.md) | Product principles |
-| [MVP](docs/product/mvp-v0.1.md) | V0.1 acceptance |
-| [Architecture](docs/architecture/overview.md) | Protocol and runtime design |
-| [Developer brief](docs/development/v0.1-agent-brief.md) | Implementation handoff |
-| [Roadmap](ROADMAP.md) | Staged releases |
-| [Research](research/README.md) | Archived evidence and limitations |
-| [Contributing](CONTRIBUTING.md) | Workflow and verification |
+![AOM Studio showing a simulated project's organization, dependencies and budget approval](https://raw.githubusercontent.com/JiangLin1297/Agent-Organization-Management/9b78820a45bfafc4247843a3e4bf6be3e18bb800/docs/development/project-workflow-evidence/project-plan.png)
 
-## Research
+*Screenshot of the running desktop preview in simulation mode.*
 
-V5.5 results show token-cost differences under particular experimental conditions. They do not establish superiority over modern agent runtimes or prove quality equivalence. Future studies should use matched baselines, executable tests and held-out tasks. Research collection must be separately opt-in.
+## Preview capabilities
+
+| Area | Available in 0.3 |
+| --- | --- |
+| Project workspace | Multiple projects, persistent conversations, role-based rosters, editable team briefs, organization charts, and task history |
+| Clients and models | Native Codex sign-in with ChatGPT, Claude Code with optional DeepSeek or GLM backends, and direct DeepSeek, GLM, Qwen, and Doubao model APIs |
+| Project execution | Approved dependency scheduling, independent review, one revision, cancellation, and interruption history |
+| Usage and deliverables | An agent-run cap, reported tokens where available, and downloadable Markdown artifacts |
+
+**Verification.** All 34 automated tests and the Linux and Windows CI jobs passed, including the installed Windows app. The desktop workflow used simulation. Live cross-account Codex and DeepSeek coordination still needs verification. Monetary limits, measured token savings, office integrations, and media jobs remain future work. [CI evidence](https://github.com/JiangLin1297/Agent-Organization-Management/actions/runs/46246835117) · [Documentation index](docs/README.md)
+
+## Repository map
+
+| Path | Purpose |
+| --- | --- |
+| [`studio/`](studio/README.md) | Development, test, and packaging guide. Executable source lives on the preview branch |
+| [`docs/`](docs/README.md) | Product, architecture, integrations, versions, and verification |
+| [`research/`](research/README.md) | Frozen V5.5 paper, algorithms, prototypes, and experiments |
+| [`.github/`](.github/) | Contribution templates and review workflow. Studio CI is maintained on implementation branches |
+
+See the [contribution guide](CONTRIBUTING.md) and [security information](SECURITY.md), or report an issue on [GitHub](https://github.com/JiangLin1297/Agent-Organization-Management/issues).
 
 ## Licensing
 
-The existing CC BY 4.0 LICENSE is retained. The historical README also described code as MIT, but an explicit MIT license text and the Studio code license need maintainer clarification. No relicensing is performed by this reorganization.
+The root [LICENSE](LICENSE) preserves the historical CC BY 4.0 statement. Historical documentation mentions MIT. A separate MIT license text and the scope of the Studio code license still await maintainer clarification.
