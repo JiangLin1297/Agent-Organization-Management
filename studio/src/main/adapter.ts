@@ -14,5 +14,6 @@ export interface Run {
 }
 export interface Adapter {
   discover(): Promise<Discovery>;
+  test?(): Promise<void>;
   run(run: Run): Promise<string>;
 }

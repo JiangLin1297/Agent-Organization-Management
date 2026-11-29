@@ -1,9 +1,18 @@
 import { z } from 'zod';
 
-export const client = z.enum(['codex', 'claude', 'mock']);
+import { providers, realClients } from './connections.js';
+
+export const client = z.enum([...realClients, 'mock']);
+export const provider = z.enum(providers);
+export const modelId = z.string().trim().min(1).max(120).regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/);
 export const id = z.uuid();
 const title = z.string().trim().min(1).max(100);
 const body = z.string().trim().min(1).max(16_000);
+export const briefEntry = z.object({
+  member: id, rolePrompt: z.string().trim().max(4000), taskPrompt: z.string().trim().min(1).max(4000),
+}).strict();
+export const briefs = z.array(briefEntry).min(1).max(6);
+export type BriefEntry = z.infer<typeof briefEntry>;
 export const memberInput = z.object({
   id: id.optional(), project: id, name: title, role: title,
   instructions: z.string().max(4_000), client, model: z.string().max(200),
@@ -17,6 +26,15 @@ export const command = z.discriminatedUnion('op', [
   z.object({ op: z.literal('member'), data: memberInput }),
   z.object({ op: z.literal('remove'), id }),
   z.object({ op: z.literal('discover'), client }),
+  z.object({ op: z.literal('codex-connect') }),
+  z.object({ op: z.literal('codex-connect-status') }),
+  z.object({ op: z.literal('codex-cancel-connect') }),
+  z.object({ op: z.literal('save-provider'), provider, key: z.string().trim().min(1).max(1024).regex(/^[!-~]+$/), model: modelId, additionalModels: z.array(modelId).max(12).optional() }),
+  z.object({ op: z.literal('forget-provider'), provider }),
+  z.object({ op: z.literal('test-connection'), client }),
+  z.object({ op: z.literal('chief'), project: id, member: id.nullable() }),
+  z.object({ op: z.literal('draft-briefs'), conversation: id, goal: body }),
+  z.object({ op: z.literal('dispatch-briefs'), conversation: id, task: id, briefs, saveRoles: z.boolean() }),
   z.object({ op: z.literal('attachment'), conversation: id }),
   z.object({ op: z.literal('artifact'), conversation: id, id }),
   z.object({ op: z.literal('send'), conversation: id, member: id.optional(),
@@ -33,15 +51,15 @@ export type Client = z.infer<typeof client>;
 export type MemberInput = z.infer<typeof memberInput>;
 export type Member = MemberInput & { id: string };
 export interface Organization { id: string; name: string }
-export interface Project { id: string; organization: string; name: string; root: string; demo: boolean }
+export interface Project { id: string; organization: string; name: string; root: string; demo: boolean; chief?: string }
 export interface Conversation { id: string; project: string; name: string }
 export interface Artifact { id: string; conversation: string; name: string; bytes: number }
 export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
 export interface Task {
   id: string; conversation: string; member: string; sender?: string; parent?: string;
-  trace: string; path: string[]; reason: 'user' | 'message' | 'assignment' | 'result';
+  trace: string; path: string[]; reason: 'user' | 'message' | 'assignment' | 'result' | 'briefing' | 'briefed';
   text: string; attachments: string[]; private: boolean; status: TaskStatus;
-  deadline: number; attempt: number; result?: string; error?: string; providerRef?: string;
+  deadline: number; attempt: number; result?: string; error?: string; providerRef?: string; rolePrompt?: string; briefs?: BriefEntry[]; dispatched?: boolean;
 }
 export interface Message {
   id: string; conversation: string; member?: string; sender: string; recipient?: string;
@@ -61,7 +79,8 @@ export interface Snapshot {
   approvals: Approval[]; artifacts: Artifact[]; stopped: boolean; activity: string[];
   streams: { task: string; conversation: string; member: string; text: string }[];
 }
-export type Result = Snapshot | Discovery | Organization | Project | Conversation | Member | Artifact | null;
+export interface ConnectionState { state: 'idle' | 'waiting' | 'connected' | 'failed'; detail: string }
+export type Result = ConnectionState | Snapshot | Discovery | Organization | Project | Conversation | Member | Artifact | null;
 export interface DesktopApi {
   run(command: Command): Promise<{ ok: true; value: Result } | { ok: false; error: string }>;
   subscribe(listener: () => void): () => void;

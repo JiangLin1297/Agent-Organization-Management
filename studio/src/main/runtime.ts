@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { openSync, closeSync, fstatSync, lstatSync, readSync, constants, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
+import { briefs as briefSchema, type BriefEntry } from '../shared/domain.js';
 import type { Adapter } from './adapter.js';
 import { tools, type ToolName } from './tools.js';
 import { Store } from './store.js';
@@ -46,7 +47,7 @@ export class Runtime {
 
   constructor(
     readonly db: Store,
-    private adapters: Record<Client, Adapter>,
+    private adapters: Partial<Record<Client, Adapter>>,
     private artifactRoot: string,
     private changed: () => void = () => {},
     private timeout = 180_000,
@@ -80,9 +81,25 @@ export class Runtime {
   }
 
   async discover(client: Client) {
-    const result = await this.adapters[client].discover();
+    const result = await this.adapter(client).discover();
     this.catalogs.set(client, result);
     return result;
+  }
+
+  async testConnection(client: Client) {
+    const adapter = this.adapter(client);
+    if (!adapter.test) throw new Error('This client does not offer an independent test request.');
+    await adapter.test();
+    const catalog = await this.discover(client);
+    return { ...catalog, detail: 'Live test message succeeded. Tool use can be verified by running a team task.' };
+  }
+
+  invalidate(client: Client) { this.catalogs.delete(client); }
+
+  private adapter(client: Client) {
+    const adapter = this.adapters[client];
+    if (!adapter) throw new Error('The selected provider is unavailable.');
+    return adapter;
   }
 
   organization(name: string) {
@@ -98,9 +115,12 @@ export class Runtime {
       const project = this.db.put('projects', { id: randomUUID(), organization, name, root: rootPath, demo }, organization);
       this.db.put('conversations', { id: randomUUID(), project: project.id, name: 'New conversation' }, project.id);
       if (demo) {
+        const chief = randomUUID();
         const common = { project: project.id, instructions: '', client: 'mock', model: '', effort: '' } as const;
-        this.db.put('members', { ...common, id: randomUUID(), name: 'Mira', role: 'Team lead', canDelegate: true, lead: true }, project.id);
+        this.db.put('members', { ...common, id: chief, name: 'Mira', role: 'Team lead', canDelegate: true, lead: true }, project.id);
         this.db.put('members', { ...common, id: randomUUID(), name: 'Rowan', role: 'Research partner', canDelegate: false, lead: false }, project.id);
+        project.chief = chief;
+        this.db.put('projects', project, organization);
       }
       return project;
     });
@@ -141,10 +161,87 @@ export class Runtime {
     return member;
   }
 
+  setChief(id: string, memberId: string | null) {
+    const project = this.db.get('projects', id);
+    if (!project || (memberId && this.db.get('members', memberId)?.project !== id)) {
+      throw new Error('Select a chief assistant in this project.');
+    }
+    this.db.put('projects', { ...project, chief: memberId ?? undefined }, project.organization);
+    this.changed();
+  }
+
   removeMember(id: string) {
     if (this.memberBusy(id)) throw new Error('Cancel or finish this member’s tasks before removing the member.');
-    this.db.removeMember(id);
+    this.db.atomic(() => {
+      const member = this.db.get('members', id);
+      const project = member && this.db.get('projects', member.project);
+      if (project?.chief === id) this.db.put('projects', { ...project, chief: undefined }, project.organization);
+      this.db.removeMember(id);
+    });
     this.changed();
+  }
+
+  draftBriefs(conversation: string, goal: string) {
+    this.ensureRunning();
+    const { project, members } = this.scope(conversation);
+    const chief = members.find(item => item.id === project.chief);
+    if (!chief || members.length < 2) throw new Error('Select a chief assistant and add at least one teammate.');
+    const id = randomUUID();
+    const task: Task = { id, conversation, member: chief.id, trace: id, path: [chief.id],
+      reason: 'briefing', text: goal, attachments: [], private: false, status: 'queued',
+      deadline: Date.now() + this.timeout, attempt: 1 };
+    this.db.atomic(() => {
+      this.db.put('tasks', task, conversation);
+      this.message(task, 'user', 'You', goal, undefined, chief.name);
+    });
+    this.schedule();
+    return task;
+  }
+
+  dispatchBriefs(conversation: string, id: string, entries: BriefEntry[], saveRoles: boolean) {
+    this.ensureRunning();
+    const accepted = briefSchema.parse(entries);
+    const { members } = this.scope(conversation);
+    const draft = this.db.get('tasks', id);
+    if (!draft || draft.conversation !== conversation || draft.reason !== 'briefing' ||
+      draft.status !== 'done' || !draft.briefs || draft.dispatched) throw new Error('This draft is unavailable or was already dispatched.');
+    const chief = members.find(item => item.id === draft.member);
+    if (!chief) throw new Error('The draft assistant is no longer a member.');
+    const included = new Set<string>();
+    const assignments = accepted.map(brief => {
+      const member = members.find(item => item.id === brief.member);
+      if (!member || member.id === chief.id || included.has(member.id) ||
+        !draft.briefs?.some(item => item.member === member.id)) throw new Error('Review the recipients and generate a fresh draft if the roster changed.');
+      if (saveRoles && brief.rolePrompt && this.memberBusy(member.id)) throw new Error('Finish active tasks before updating a member’s saved role instructions.');
+      included.add(member.id);
+      return { brief, member };
+    });
+    this.db.atomic(() => {
+      this.db.put('tasks', { ...draft, briefs: accepted, dispatched: true }, conversation);
+      for (const { brief, member } of assignments) {
+        if (saveRoles && brief.rolePrompt) this.db.put('members', { ...member, instructions: brief.rolePrompt }, member.project);
+        const task: Task = { id: randomUUID(), conversation, member: member.id, sender: chief.id,
+          parent: draft.id, trace: draft.trace, path: [chief.id, member.id], reason: 'briefed',
+          text: brief.taskPrompt, rolePrompt: brief.rolePrompt,
+          attachments: [], private: false, status: 'queued', deadline: Date.now() + this.timeout, attempt: 1 };
+        this.db.put('tasks', task, conversation);
+        this.message(task, 'dispatch', 'You', brief.taskPrompt, undefined, member.name);
+      }
+    });
+    this.schedule();
+  }
+
+  private parseBriefs(output: string, allowedIds: string[]) {
+    let value: unknown;
+    try { value = JSON.parse(output.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
+    catch { throw new Error('The assistant did not return valid briefing JSON. Retry or choose a different assistant.'); }
+    const parsed = briefSchema.safeParse(value);
+    if (!parsed.success) throw new Error('The assistant returned an invalid briefing. Retry or choose a different assistant.');
+    const members = new Set(parsed.data.map(item => item.member));
+    if (members.size !== parsed.data.length || [...members].some(id => !allowedIds.includes(id))) {
+      throw new Error('The assistant proposed duplicate or out-of-project recipients.');
+    }
+    return parsed.data;
   }
 
   private memberBusy(id: string) {
@@ -300,11 +397,18 @@ export class Runtime {
         message.task !== task.id && !message.private &&
         (message.member === member.id || (message.kind === 'user' && message.task && this.db.get('tasks', message.task)?.member === member.id)))
         .slice(-6).map(message => ({ sender: message.sender, text: message.text.slice(0, 1_200) }));
+      const recipients = task.reason === 'briefing'
+        ? members.filter(person => person.id !== member.id).map(({ id, name, role, instructions }) => ({ id, name, role, instructions }))
+        : undefined;
       const prompt = JSON.stringify({
         workType: task.reason, request: task.text, recentRelevantMessages: history,
         role: member.role, responsibilities: member.instructions, private: task.private,
+        recipients, approvedRolePrompt: task.rolePrompt,
+        outputFormat: recipients
+          ? 'Produce a JSON array with up to six objects {member, rolePrompt, taskPrompt}. Use the exact roster ID for member. Draft only relevant work and never delegate. rolePrompt describes role, scope and reporting. taskPrompt describes objective, output and acceptance. Return JSON as final response or via submit_result.'
+          : task.reason === 'briefed' ? 'Perform the request using the approvedRolePrompt. Submit your result.' : undefined,
       });
-      const output = await this.adapters[member.client].run({
+      const output = await this.adapter(member.client).run({
         member, task, project, prompt,
         attachments: task.attachments.map(id => this.artifact(task.conversation, id)),
         signal: controller.signal,
@@ -320,6 +424,13 @@ export class Runtime {
         tool: (name, args, callId) => this.tool(task, member, name, args, callId),
         approval: (description, allowed) => this.ask(task, member, description, allowed),
       });
+      if (recipients && !controller.signal.aborted) {
+        const live = this.db.get('tasks', task.id);
+        if (live?.status === 'running') {
+          const briefs = this.parseBriefs(live.result || output, recipients.map(item => item.id));
+          this.db.put('tasks', { ...live, briefs, result: 'Drafted team briefs. Review and confirm to dispatch.' }, task.conversation);
+        }
+      }
       this.finish(task, 'done', output);
     } catch (error) {
       if (!controller.signal.aborted) this.finish(task, 'failed', error instanceof Error ? error.message : 'Client execution failed.');
@@ -340,14 +451,16 @@ export class Runtime {
       this.db.put('tasks', { ...task, status, result: status === 'done' ? final : undefined,
         error: status === 'done' ? undefined : limit(text) }, task.conversation);
       if (status === 'done') {
-        const artifacts = task.reason === 'assignment' || task.reason === 'message'
+        const artifacts = task.reason === 'assignment' || task.reason === 'message' || task.reason === 'briefed'
           ? [this.writeArtifact(task.conversation, 'task-result.md', final.slice(0, 16_000)).id] : undefined;
         this.message(task, artifacts ? 'result' : 'agent', member?.name ?? 'Agent', final,
           task.member, task.sender ? this.db.get('members', task.sender)?.name : undefined, artifacts);
       } else {
         this.message(task, 'error', member?.name ?? 'Studio', text, task.member);
       }
-      if (task.sender && !['cancelled', 'interrupted'].includes(status) && !this.paused && !this.quitting) {
+      if (task.reason === 'briefed' && !this.paused && !this.quitting) {
+        this.returnBriefed(task);
+      } else if (task.sender && !['cancelled', 'interrupted'].includes(status) && !this.paused && !this.quitting) {
         this.returnResult(task, status, status === 'done' ? final : text);
       }
     });
@@ -355,6 +468,24 @@ export class Runtime {
       if (approval.task === task.id && approval.status === 'pending') this.resolveApproval(approval, 'expired');
     }
     this.schedule();
+  }
+
+  private returnBriefed(task: Task) {
+    const tasks = this.db.all('tasks', task.conversation);
+    const draft = tasks.find(item => item.id === task.parent);
+    if (!draft || !this.db.get('members', draft.member)) return;
+    const children = tasks.filter(item => item.parent === draft.id && item.reason === 'briefed');
+    if (children.some(item => !TERMINAL.includes(item.status)) ||
+      tasks.some(item => item.parent === draft.id && item.reason === 'result')) return;
+    this.db.put('tasks', {
+      id: randomUUID(), conversation: task.conversation, member: draft.member, parent: draft.id,
+      trace: draft.trace, path: [draft.member], reason: 'result', status: 'queued', attempt: 1,
+      private: false, attachments: [], deadline: Date.now() + this.timeout,
+      text: JSON.stringify({ goal: draft.text.slice(0, 2000), results: children.map(child => ({
+        name: this.db.get('members', child.member)?.name ?? child.member,
+        status: child.status, result: (child.result ?? child.error ?? '').slice(0, 3000),
+      })) }),
+    }, task.conversation);
   }
 
   private returnResult(task: Task, status: Task['status'], text: string) {
@@ -377,6 +508,7 @@ export class Runtime {
     if (tool === 'list_members') {
       return this.scope(task.conversation).members.map(({ id, name, role, lead }) => ({ id, name, role, lead }));
     }
+    if (task.reason === 'briefing' && !['submit_result', 'report_progress'].includes(tool)) throw new Error('Briefing turns only draft proposals.');
     if (tool === 'request_approval' && 'text' in parsed) {
       return { approved: await this.ask(task, member, parsed.text, true, callId) };
     }
@@ -392,7 +524,7 @@ export class Runtime {
         return { accepted: true };
       }
       if (task.private) throw new Error('Private turns cannot forward information to another member.');
-      if (task.reason === 'result' || (tool === 'assign_task' && !member.canDelegate)) throw new Error('This turn cannot delegate that action.');
+      if (['result', 'briefed'].includes(task.reason) || (tool === 'assign_task' && !member.canDelegate)) throw new Error('This turn cannot delegate that action.');
       if (!('member' in parsed) || typeof parsed.member !== 'string') throw new Error('A recipient is required.');
       const target = this.scope(task.conversation).members.find(item => item.id === parsed.member);
       if (!target) throw new Error('The recipient is outside this project.');

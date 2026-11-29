@@ -5,12 +5,14 @@ import remarkGfm from 'remark-gfm';
 import type {
   Artifact, Client, Command, DesktopApi, Discovery, Member, MemberInput, Message, Project, Result, Snapshot, Task,
 } from '../shared/domain.js';
+import { clientNames as clients, realClients, type Provider } from '../shared/connections.js';
+import { Connections } from './connections.js';
+import { BriefReview } from './briefing.js';
 import { Icon, Mark } from './icons.js';
 import './style.css';
 
 declare global { interface Window { aom: DesktopApi } }
 
-const clients: Record<Client, string> = { codex: 'Codex', claude: 'Claude Code', mock: 'Simulation' };
 const empty: Snapshot = { organizations: [], projects: [], conversations: [], members: [], tasks: [],
   messages: [], approvals: [], artifacts: [], stopped: false, activity: [], streams: [] };
 type Page = 'chat' | 'organization' | 'settings';
@@ -137,11 +139,20 @@ function App() {
     if (scroll.current && follow.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [data.messages, data.streams, page]);
 
-  async function discover(client: Client) {
+  async function discover(client: Client, live = false) {
     setChecking(client);
-    const value = await run({ op: 'discover', client }) as Discovery | undefined;
+    const value = await run({ op: live ? 'test-connection' : 'discover', client }) as Discovery | undefined;
     if (value) setCatalogs(previous => ({ ...previous, [client]: value }));
     setChecking(null);
+  }
+
+  function clearProvider(provider: Provider) {
+    setCatalogs(previous => {
+      const copy = { ...previous };
+      delete copy[provider];
+      if (provider === 'deepseek' || provider === 'glm') delete copy[`claude-${provider}`];
+      return copy;
+    });
   }
 
   async function newConversation() {
@@ -211,6 +222,8 @@ function App() {
                   !roster.length && <button className="button" onClick={() => setPage('organization')}>Configure the team</button>}
               </div>}
               {data.messages.filter(message => visible(message.conversation)).map(message => <TranscriptMessage key={message.id} message={message} artifacts={data.artifacts} run={run}/>)}
+              {data.tasks.filter(task => visible(task.conversation) && task.briefs && !task.dispatched && task.status === 'done')
+                .map(task => <BriefReview key={task.id} task={task} members={roster} paused={data.stopped} run={run}/>)}
               {data.streams.filter(stream => visible(stream.conversation)).map(stream => {
                 const name = roster.find(member => member.id === stream.member)?.name ?? 'Agent';
                 return <article key={stream.task} className="message agent-message streaming"><Avatar name={name}/>
@@ -227,7 +240,7 @@ function App() {
           </>}
         </div>
         {conversation && <Composer key={conversation.id} conversation={conversation.id} roster={roster}
-          stopped={data.stopped} busy={busy} demo={project?.demo ?? false} run={run}/>}
+          stopped={data.stopped} busy={busy} demo={project?.demo ?? false} chief={project?.chief} run={run}/>}
       </>}
       {page === 'organization' && <Organization project={project} roster={roster} catalogs={catalogs} checking={checking}
         discover={discover} run={run} setup={() => setSetup(true)}/>}
@@ -235,13 +248,7 @@ function App() {
         <h1>Settings</h1><h2>Appearance</h2>
         <div className="row"><button className={`button ${theme === 'light' ? 'primary' : ''}`} onClick={() => setTheme('light')}>Light</button>
           <button className={`button ${theme === 'dark' ? 'primary' : ''}`} onClick={() => setTheme('dark')}>Dark</button></div>
-        <h2>Client connections</h2>
-        {(['codex', 'claude'] as const).map(client => <section className="settings-item" key={client}>
-          <div><h3>{clients[client]}</h3><p>{catalogs[client]?.detail ?? (client === 'codex' ? 'Uses the installed Codex CLI and its native login.' : 'Uses the bundled Agent SDK runtime and supported provider authentication.')}</p>
-            {catalogs[client]?.ready && <p>{catalogs[client]?.models.length} catalog options reported by the client</p>}</div>
-          <button className="button" disabled={checking !== null} onClick={() => void discover(client)}>{checking === client ? 'Checking…' : 'Check connection'}</button>
-        </section>)}
-        <section className="settings-item"><div><h3>Doubao Work and Feishu</h3><p>Connector unavailable in this build.</p></div></section>
+        <Connections run={run} check={discover} checking={checking} catalogs={catalogs} clear={clearProvider}/>
       </div>}
     </main>
     {right && <aside className="team-panel" aria-label="Team and tasks">
@@ -280,8 +287,8 @@ function TaskRow({ task, name, paused, run }: { task: Task; name?: string; pause
   </div>;
 }
 
-function Composer({ conversation, roster, stopped, busy, demo, run }: {
-  conversation: string; roster: Member[]; stopped: boolean; busy: boolean; demo: boolean; run: Run;
+function Composer({ conversation, roster, stopped, busy, demo, chief, run }: {
+  conversation: string; roster: Member[]; stopped: boolean; busy: boolean; demo: boolean; chief?: string; run: Run;
 }) {
   const [text, setText] = useState('');
   const [member, setMember] = useState('');
@@ -306,6 +313,14 @@ function Composer({ conversation, roster, stopped, busy, demo, run }: {
     const result = await run({ op: 'send', conversation, member: selected?.id, private: privateTurn && Boolean(selected),
       text, attachments: files.map(item => item.id) });
     if (result === null) { setText(''); setFiles([]); setMention(false); }
+    setSending(false);
+  }
+
+  async function draft() {
+    if (!text.trim() || stopped || sending || files.length || privateTurn) return;
+    setSending(true);
+    const result = await run({ op: 'draft-briefs', conversation, goal: text });
+    if (result === null) { setText(''); setMention(false); }
     setSending(false);
   }
 
@@ -334,6 +349,9 @@ function Composer({ conversation, roster, stopped, busy, demo, run }: {
         <IconButton name="attach" label="Attach a text file" disabled={files.length >= 4} onClick={() => {
           void run({ op: 'attachment', conversation }).then(value => { if (value) setFiles(previous => [...previous, value as Artifact].slice(0, 4)); });
         }}/>
+        {chief && <button className="button compact" type="button" title="Draft briefs from the text in the composer"
+          disabled={!text.trim() || stopped || sending || files.length > 0 || privateTurn}
+          onClick={() => void draft()}>Draft team briefs</button>}
         {busy && <IconButton name="stop" label="Stop team" onClick={() => void run({ op: 'stop' })}/>}
         <IconButton name="send" label="Send message" className="send-button" disabled={!canSend} onClick={() => void send()}/>
       </div>
@@ -352,7 +370,15 @@ function Organization({ project, roster, catalogs, checking, discover, run, setu
   return <div className="page-content"><div className="page-title"><h1>Organization</h1>
     {project && <button className="button primary" onClick={() => setEditing('new')}><Icon name="plus" size={16}/>Add member</button>}</div>
     {!project ? <div className="inline-empty"><p>Create a project to configure a team.</p><button className="button" onClick={setup}>Create a project</button></div> : <>
-      <p className="muted">{project.name} · {project.demo ? 'Simulated team' : 'Native clients'}</p>
+      <p className="muted">{project.name} · {project.demo ? 'Simulated team' : 'Connected clients'}</p>
+      <section className="settings-item"><div><h3>Chief assistant</h3><p>Drafts role prompts and task briefs for your review.</p></div>
+        <select className="field" aria-label="Chief assistant" value={project.chief ?? ''} onChange={event => {
+          void run({ op: 'chief', project: project.id, member: event.target.value || null });
+        }}>
+          <option value="">Unassigned</option>
+          {roster.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+        </select>
+      </section>
       {roster.map(member => <section key={member.id} className="settings-item">
         <div className="row"><Avatar name={member.name}/><div><h3>{member.name} {member.lead && <span className="lead-label">Lead</span>}</h3>
           <p>{member.role} · {clients[member.client]}{member.model && ` · ${member.model}`}</p></div></div>
@@ -385,11 +411,11 @@ function MemberEditor({ project, member, first, catalogs, checking, discover, ru
       <label>Role<input required maxLength={100} value={value.role} onChange={event => update({ role: event.target.value })}/></label></div>
     <label>Responsibilities<textarea rows={3} maxLength={4000} value={value.instructions} onChange={event => update({ instructions: event.target.value })}/></label>
     <label>Client<select value={value.client} onChange={event => update({ client: event.target.value as Client, model: '', effort: '' })}>
-      {(project.demo ? ['mock'] as const : ['codex', 'claude'] as const).map(client => <option key={client} value={client}>{clients[client]}</option>)}
+      {(project.demo ? ['mock'] as const : realClients).map(client => <option key={client} value={client}>{clients[client]}</option>)}
     </select></label>
     {!project.demo && <div className="row connection-line">
       <button type="button" className="button compact" disabled={checking !== null} onClick={() => void discover(value.client)}>
-        {checking === value.client ? 'Checking…' : 'Refresh native catalog'}</button>
+        {checking === value.client ? 'Checking…' : 'Refresh model options'}</button>
       <span className="muted">{catalog?.ready ? `${catalog.models.length} options` : catalog?.detail}</span></div>}
     <div className="form-grid"><label>Model<select value={value.model} onChange={event => update({ model: event.target.value, effort: '' })}>
       <option value="">Client default</option>{value.model && !catalog?.models.some(model => model.id === value.model) && <option value={value.model}>{value.model}</option>}

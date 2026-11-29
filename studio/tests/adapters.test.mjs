@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createCodexAdapter } from '../dist/main/codex.js';
+import { CodexConnection, createCodexAdapter, isCodexAuthorizationUrl } from '../dist/main/codex.js';
 
 const fixture = fileURLToPath(new URL('./fixture-codex.mjs', import.meta.url));
 const adapter = createCodexAdapter(process.execPath, [fixture]);
@@ -43,4 +43,33 @@ test('Codex refuses a provider policy that allows network access', async () => {
     signal: new AbortController().signal,
     reference: () => assert.fail('Policy should be checked before a turn starts'),
   }), /required read-only policy/);
+});
+
+test('ChatGPT browser login accepts only an authorized origin and observes matching completion', async () => {
+  const opened = [];
+  const connection = new CodexConnection(async url => { opened.push(url); }, process.execPath, [fixture]);
+  assert.equal((await connection.start()).state, 'waiting');
+  for (let i = 0; i < 100 && connection.state.state === 'waiting'; i++) await delay(15);
+  assert.equal(connection.state.state, 'connected');
+  assert.deepEqual(opened, ['https://auth.openai.com/authorize?state=fixture']);
+  assert.equal(isCodexAuthorizationUrl('https://username@auth.openai.com/authorize'), false);
+  assert.equal(isCodexAuthorizationUrl('http://auth.openai.com/authorize'), false);
+});
+
+test('ChatGPT login ignores a competing request and supports cancellation', async () => {
+  let calls = 0;
+  const connection = new CodexConnection(async () => { calls++; }, process.execPath, [fixture, 'hold-auth']);
+  try {
+    await Promise.all([connection.start(), connection.start()]);
+    assert.equal(calls, 1);
+    assert.equal(connection.state.state, 'waiting');
+    connection.cancel();
+    assert.equal(connection.state.state, 'idle');
+  } finally { connection.cancel(); }
+});
+
+test('ChatGPT login does not open an untrusted URL', async () => {
+  const connection = new CodexConnection(async () => assert.fail('Unexpected URL passed to browser'),
+    process.execPath, [fixture, 'untrusted-auth']);
+  assert.equal((await connection.start()).state, 'failed');
 });

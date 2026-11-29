@@ -10,6 +10,16 @@ createInterface({ input: process.stdin }).on('line', line => {
   const { id, method, params, result } = JSON.parse(line);
   switch (method) {
     case 'initialize': reply(id, {}); break;
+    case 'account/login/start': {
+      const authUrl = process.argv.includes('untrusted-auth')
+        ? 'https://auth.openai.com.example.invalid/authorize' : 'https://auth.openai.com/authorize?state=fixture';
+      reply(id, { type: 'chatgpt', loginId: 'fixture-login', authUrl });
+      if (!process.argv.includes('hold-auth')) setTimeout(() => {
+        emit({ method: 'account/login/completed', params: { loginId: 'another-login', success: true } });
+        emit({ method: 'account/login/completed', params: { loginId: 'fixture-login', success: true } });
+      }, 50);
+      break;
+    }
     case 'account/read': reply(id, { account: { type: 'fixture' }, requiresOpenaiAuth: true }); break;
     case 'model/list': reply(id, { data: [{ id: 'fixture-model', displayName: 'Fixture model',
       supportedReasoningEfforts: [{ reasoningEffort: 'medium' }] }], nextCursor: null }); break;

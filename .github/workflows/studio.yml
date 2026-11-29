@@ -32,6 +32,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:native-claude
       - name: Electron UI on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:desktop
