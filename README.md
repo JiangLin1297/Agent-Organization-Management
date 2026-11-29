@@ -8,7 +8,7 @@ Build your AI organization.
 
 [English](README_EN.md) · [产品愿景](docs/product/vision.md) · [架构](docs/architecture/overview.md) · [路线图](ROADMAP.md) · [历史研究](research/README.md)
 
-![Status](https://img.shields.io/badge/Studio-v0.1--pre--alpha-olive) ![Research](https://img.shields.io/badge/Research-V5.5-blue)
+![Status](https://img.shields.io/badge/Studio-v0.3--pre--alpha-olive) ![Research](https://img.shields.io/badge/Research-V5.5-blue)
 
 </div>
 
@@ -16,7 +16,7 @@ Build your AI organization.
 
 AOM（Agent Organizational Management，智能体组织管理学）是一个结合组织管理研究与跨平台智能体协作的开源项目。AOM Studio 是下一代产品方向：在统一工作台中组建 AI 组织，让各成员保留其原生客户端、模型、工具和授权，并通过可审计的消息与任务机制开展协作。
 
-**当前版本为 V0.1 预览版。** Electron 桌面工作台、组织阵容、本地消息与任务调度已实现。双客户端真实推理验收仍待具备原生授权的环境。历史 V5.5 研究保存在 [research/v5.5](research/v5.5/README.md)。
+**当前版本为 V0.3 预览版。** 项目对话可以按目标拟定 AI 组织和任务依赖，确认阵容及运行次数后自动执行、审核返工并交付 Markdown 成果。跨厂商真实推理仍需在具备授权和额度的环境验收。历史 V5.5 研究保存在 [research/v5.5](research/v5.5/README.md)。
 
 ## 产品体验
 
@@ -57,7 +57,7 @@ npm ci
 npm run dev
 ```
 
-首次创建项目时可选择模拟团队体验界面。原生客户端连接、Windows 安装包和构建命令见 [Studio 使用指南](studio/README.md)。测试、真实运行限制和桌面截图见 [V0.1 验收记录](docs/development/v0.1-verification.md)。
+首次创建项目时可选择模拟团队体验界面。原生客户端连接、Windows 安装包和构建命令见 [Studio 使用指南](studio/README.md)。测试、真实运行限制和桌面截图见 [V0.3 验收记录](docs/development/v0.3-project-workflow.md)。
 
 历史实验入口见 [研究索引](research/README.md)。运行实验可能产生外部 API 费用；旧版依赖、模型端点与结果均需重新核验。
 

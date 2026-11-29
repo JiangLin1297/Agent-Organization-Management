@@ -4,7 +4,7 @@ import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import type { Adapter, Run } from './adapter.js';
-import { tools, toolNames } from './tools.js';
+import { tools, toolNames, projectToolNames, projectInstructions } from './tools.js';
 
 interface Packet {
   id?: number | string; method?: string; result?: unknown; error?: unknown;
@@ -176,7 +176,9 @@ export function createCodexAdapter(command = executable(), prefix: string[] = []
         await rpc.start();
         const started = threadResult.parse(await rpc.call('thread/start', {
           cwd: run.project.root, model: run.member.model || undefined, sandbox: 'read-only',
-          approvalPolicy: 'on-request', approvalsReviewer: 'user', dynamicTools, developerInstructions: instructions,
+          approvalPolicy: 'on-request', approvalsReviewer: 'user',
+          dynamicTools: run.task?.flow ? dynamicTools.filter(item => projectToolNames.includes(item.name)) : dynamicTools,
+          developerInstructions: run.task?.flow ? projectInstructions : instructions,
           config: { mcp_servers: {}, plugins: {}, sandbox_workspace_write: { network_access: false } },
         }));
         threadId = started.thread.id;

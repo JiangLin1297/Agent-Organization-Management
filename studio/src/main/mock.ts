@@ -5,6 +5,26 @@ export const mockAdapter: Adapter = {
   async discover() { return { ready: true, detail: 'Simulation only. No provider is called.', models: [] }; },
   async run(run) {
     let text: string;
+    if (run.task.flow) {
+      const stage = run.task.flow.stage;
+      if (stage === 'plan') return JSON.stringify({
+        manager: 'lead', members: [
+          { key: 'lead', name: 'Ari', role: 'Project manager', candidate: 'model-0', reportsTo: null, instructions: 'Verify scope and consolidate deliverables.', rationale: 'One accountable lead for the project.' },
+          { key: 'maker', name: 'Jules', role: 'Writer', candidate: 'model-0', reportsTo: 'lead', instructions: 'Produce the requested project documents.', rationale: 'Keeps execution context focused.' },
+          { key: 'reviewer', name: 'Sam', role: 'Reviewer', candidate: 'model-0', reportsTo: 'lead', instructions: 'Check the draft against its acceptance criteria.', rationale: 'Reviews independently of the writer.' },
+        ], steps: [
+          { key: 'draft', title: 'Draft the acceptance checklist', assignee: 'maker', reviewer: 'reviewer', dependsOn: [], brief: 'Write an acceptance checklist for the requested goal.', acceptance: 'Each criterion names an owner and verification method.' },
+          { key: 'handover', title: 'Prepare the handover notes', assignee: 'maker', reviewer: null, dependsOn: ['draft'], brief: 'Use the reviewed checklist to write concise handover notes.', acceptance: 'Includes the reviewed checklist and owners.' },
+        ],
+      });
+      if (stage === 'review') return JSON.stringify(run.task.flow.revision
+        ? { decision: 'pass', feedback: 'Each criterion has an owner and a verification method.' }
+        : { decision: 'revise', feedback: 'Add an explicit verification method to each criterion.' });
+      if (stage === 'deliver') return '### Project delivery complete\n\nThe revised checklist passed independent review. The handover notes are ready. This is a simulated delivery.';
+      return run.task.flow.revision ? '## Reviewed checklist\n\n- Owner: release lead. Verify using a smoke test.'
+        : run.task.flow.step === 'handover' ? '## Handover\n\nThe release lead owns the approved smoke test.'
+          : '## Draft checklist\n\n- Confirm the release scope with the release lead.';
+    }
     if (run.task.reason === 'briefing') {
       const prompt = JSON.parse(run.prompt) as { recipients: { id: string; role: string }[] };
       return JSON.stringify(prompt.recipients.slice(0, 6).map(member => ({

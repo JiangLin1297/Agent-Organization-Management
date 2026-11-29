@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { openSync, closeSync, fstatSync, lstatSync, readSync, constants, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
 import { briefs as briefSchema, type BriefEntry } from '../shared/domain.js';
+import { realClients } from '../shared/connections.js';
+import type { Candidate, ProjectPlan } from '../shared/project-run.js';
+import { ProjectWork } from './project-run.js';
 import type { Adapter } from './adapter.js';
 import { tools, type ToolName } from './tools.js';
 import { Store } from './store.js';
@@ -44,6 +47,7 @@ export class Runtime {
   private approvalCalls = new Map<string, Map<string, string>>();
   private answers = new Map<string, (allow: boolean) => void>();
   private catalogs = new Map<Client, Discovery>();
+  private projectWork: ProjectWork;
 
   constructor(
     readonly db: Store,
@@ -52,6 +56,16 @@ export class Runtime {
     private changed: () => void = () => {},
     private timeout = 180_000,
   ) {
+    this.projectWork = new ProjectWork(db, timeout, {
+      notice: (task, text) => this.message(task, 'progress', 'Studio', text),
+      deliver: (task, summary, outputs) => {
+        const artifactIds = outputs.map((entry, index) => this.writeArtifact(
+          task.conversation, `deliverable-${index + 1}.md`, '# ' + entry.title + '\n\n' + entry.text.slice(0, 16_000),
+        ).id);
+        this.message(task, 'result', this.projectWork.member(task)?.name ?? 'Project manager', summary,
+          task.member, undefined, artifactIds);
+      },
+    });
     mkdirSync(artifactRoot, { recursive: true, mode: 0o700 });
     db.atomic(() => {
       for (const task of db.all('tasks')) {
@@ -59,6 +73,7 @@ export class Runtime {
           db.put('tasks', { ...task, status: 'interrupted', error: 'Studio restarted. Review before retrying.' }, task.conversation);
         }
       }
+      this.projectWork.recover();
       for (const approval of db.all('approvals')) {
         if (approval.status === 'pending') db.put('approvals', { ...approval, status: 'expired' }, approval.conversation);
       }
@@ -71,6 +86,7 @@ export class Runtime {
       conversations: this.db.all('conversations'), members: this.db.all('members'),
       tasks: conversation ? this.db.all('tasks', conversation) : [],
       messages: conversation ? this.db.all('messages', conversation) : [],
+      projectRuns: this.db.all('runs'),
       approvals: conversation ? this.db.all('approvals', conversation) : [],
       artifacts: conversation ? this.db.all('artifacts', conversation) : [],
       stopped: this.paused,
@@ -102,19 +118,69 @@ export class Runtime {
     return adapter;
   }
 
+  async projectOptions(conversation: string, requestedClients?: Client[]): Promise<{ candidates: Candidate[] }> {
+    const { project } = this.scope(conversation);
+    const options: Client[] = project.demo ? ['mock'] : requestedClients ?? [...realClients];
+    const results = await Promise.allSettled(options.map(async client => ({
+      client, catalog: await this.discover(client),
+    })));
+    const candidates: Candidate[] = [];
+    for (const result of results) {
+      if (result.status !== 'fulfilled' || !result.value.catalog.ready) continue;
+      const { client, catalog } = result.value;
+      const models = catalog.models.slice(0, 8);
+      const entries = client === 'mock' ? [{ id: '', name: 'Simulation' }] : client === 'codex' || !models.length
+        ? [{ id: '', name: 'Client default' }, ...models] : models;
+      for (const model of entries) candidates.push({
+        key: 'model-' + candidates.length, client, model: model.id, label: model.name,
+      });
+    }
+    return { candidates };
+  }
+
+  async planProject(conversation: string, goal: string, client: Client, model: string) {
+    this.ensureRunning();
+    const { project } = this.scope(conversation);
+    const { candidates } = await this.projectOptions(conversation);
+    this.ensureRunning();
+    const planner = candidates.find(item => item.client === client && item.model === model);
+    if (!planner) throw new Error('The selected project planner is unavailable. Check its connection.');
+    this.projectWork.start(conversation, project.id, goal, planner, candidates);
+    this.schedule();
+  }
+
+  async approveProject(conversation: string, run: string, plan: ProjectPlan, budget: number) {
+    this.ensureRunning();
+    const current = this.db.get('runs', run);
+    if (!current || current.conversation !== conversation || current.status !== 'approval') {
+      throw new Error('This plan is outside the conversation or no longer awaits approval.');
+    }
+    const keys = new Set(plan.members.map(member => member.candidate));
+    const clients = [...new Set(current.candidates.filter(item => keys.has(item.key)).map(item => item.client))];
+    const { candidates } = await this.projectOptions(conversation, clients);
+    this.ensureRunning();
+    this.projectWork.approval(conversation, run, plan, budget, candidates);
+    this.schedule();
+  }
+
+  cancelProject(conversation: string, run: string) {
+    for (const id of this.projectWork.cancel(conversation, run)) this.cancel(id);
+    this.changed();
+  }
+
   organization(name: string) {
     const organization = this.db.put('organizations', { id: randomUUID(), name });
     this.changed();
     return organization;
   }
 
-  project(organization: string, name: string, root: string, demo: boolean): Project {
+  project(organization: string, name: string, root: string, demo: boolean, emptyRoster = false): Project {
     if (!this.db.get('organizations', organization)) throw new Error('Organization not found.');
     const rootPath = realpathSync(root);
     const project = this.db.atomic(() => {
       const project = this.db.put('projects', { id: randomUUID(), organization, name, root: rootPath, demo }, organization);
       this.db.put('conversations', { id: randomUUID(), project: project.id, name: 'New conversation' }, project.id);
-      if (demo) {
+      if (demo && !emptyRoster) {
         const chief = randomUUID();
         const common = { project: project.id, instructions: '', client: 'mock', model: '', effort: '' } as const;
         this.db.put('members', { ...common, id: chief, name: 'Mira', role: 'Team lead', canDelegate: true, lead: true }, project.id);
@@ -245,6 +311,7 @@ export class Runtime {
   }
 
   private memberBusy(id: string) {
+    if (this.db.all('runs').some(run => run.status === 'running' && Object.values(run.members ?? {}).includes(id))) return true;
     return [...this.active.values()].some(run => run.member === id) ||
       this.db.all('tasks').some(task => task.member === id && !TERMINAL.includes(task.status));
   }
@@ -325,7 +392,7 @@ export class Runtime {
   retry(id: string) {
     this.ensureRunning();
     const task = this.db.get('tasks', id);
-    if (!task || !['failed', 'cancelled', 'interrupted'].includes(task.status) || task.attempt >= 3) {
+    if (!task || task.flow || !['failed', 'cancelled', 'interrupted'].includes(task.status) || task.attempt >= 3) {
       throw new Error('This task cannot be retried.');
     }
     if (this.active.has(id)) throw new Error('Wait for the previous process to exit.');
@@ -380,7 +447,7 @@ export class Runtime {
 
   private async execute(original: Task) {
     const { project, members } = this.scope(original.conversation);
-    const member = members.find(item => item.id === original.member);
+    const member = original.flow ? this.projectWork.member(original) : members.find(item => item.id === original.member);
     if (!member) return this.finish(original, 'failed', 'The task recipient was removed.');
     const task = this.db.put('tasks', { ...original, status: 'running' }, original.conversation);
     const controller = new AbortController();
@@ -393,14 +460,14 @@ export class Runtime {
     this.changed();
     try {
       if (realpathSync(project.root) !== project.root) throw new Error('The approved project folder changed. Create a project with its current location.');
-      const history = this.db.all('messages', task.conversation).filter(message =>
+      const history = task.flow ? [] : this.db.all('messages', task.conversation).filter(message =>
         message.task !== task.id && !message.private &&
         (message.member === member.id || (message.kind === 'user' && message.task && this.db.get('tasks', message.task)?.member === member.id)))
         .slice(-6).map(message => ({ sender: message.sender, text: message.text.slice(0, 1_200) }));
       const recipients = task.reason === 'briefing'
         ? members.filter(person => person.id !== member.id).map(({ id, name, role, instructions }) => ({ id, name, role, instructions }))
         : undefined;
-      const prompt = JSON.stringify({
+      const prompt = task.flow ? this.projectWork.prompt(task) : JSON.stringify({
         workType: task.reason, request: task.text, recentRelevantMessages: history,
         role: member.role, responsibilities: member.instructions, private: task.private,
         recipients, approvedRolePrompt: task.rolePrompt,
@@ -422,7 +489,14 @@ export class Runtime {
           if (live?.status === 'running') this.db.put('tasks', { ...live, providerRef }, task.conversation);
         },
         tool: (name, args, callId) => this.tool(task, member, name, args, callId),
-        approval: (description, allowed) => this.ask(task, member, description, allowed),
+        usage: usage => {
+          const live = this.db.get('tasks', task.id);
+          if (live?.status === 'running') this.db.put('tasks', {
+            ...live, usage: { input: (live.usage?.input ?? 0) + usage.input, output: (live.usage?.output ?? 0) + usage.output },
+          }, task.conversation);
+        },
+        approval: (description, allowed) => task.flow
+          ? Promise.resolve(false) : this.ask(task, member, description, allowed),
       });
       if (recipients && !controller.signal.aborted) {
         const live = this.db.get('tasks', task.id);
@@ -450,6 +524,10 @@ export class Runtime {
     this.db.atomic(() => {
       this.db.put('tasks', { ...task, status, result: status === 'done' ? final : undefined,
         error: status === 'done' ? undefined : limit(text) }, task.conversation);
+      if (task.flow) {
+        this.projectWork.complete(this.db.get('tasks', task.id)!, final);
+        return;
+      }
       if (status === 'done') {
         const artifacts = task.reason === 'assignment' || task.reason === 'message' || task.reason === 'briefed'
           ? [this.writeArtifact(task.conversation, 'task-result.md', final.slice(0, 16_000)).id] : undefined;
@@ -504,6 +582,9 @@ export class Runtime {
     if (live?.status !== 'running' || Date.now() >= live.deadline) throw new Error('This tool session expired.');
     if (!Object.hasOwn(tools, name)) throw new Error('Unknown organization tool.');
     const tool = name as ToolName;
+    if (task.flow && !['report_progress', 'submit_result'].includes(tool)) {
+      throw new Error('Approved project runs only expose progress and result submission.');
+    }
     const parsed = tools[tool].schema.parse(args);
     if (tool === 'list_members') {
       return this.scope(task.conversation).members.map(({ id, name, role, lead }) => ({ id, name, role, lead }));

@@ -1,9 +1,10 @@
+import type { ProjectRun } from '../shared/project-run.js';
 import { DatabaseSync } from 'node:sqlite';
 import type { Approval, Artifact, Conversation, Member, Message, Organization, Project, Task } from '../shared/domain.js';
 
 interface Tables {
   organizations: Organization; projects: Project; conversations: Conversation; members: Member;
-  tasks: Task; messages: Message; approvals: Approval; artifacts: Artifact;
+  runs: ProjectRun; tasks: Task; messages: Message; approvals: Approval; artifacts: Artifact;
 }
 type Table = keyof Tables;
 
@@ -14,7 +15,7 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000');
     const version = Number(this.db.prepare('PRAGMA user_version').get()?.user_version);
-    if (version > 1) throw new Error('This database requires a newer AOM Studio.');
+    if (version > 2) throw new Error('This database requires a newer AOM Studio.');
     if (version === 0) this.db.exec(`
       BEGIN;
       CREATE TABLE organizations(id TEXT PRIMARY KEY, payload TEXT NOT NULL);
@@ -31,6 +32,13 @@ export class Store {
       CREATE INDEX approvals_scope ON approvals(scope);
       CREATE INDEX artifacts_scope ON artifacts(scope);
       PRAGMA user_version=1;
+      COMMIT;
+    `);
+    if (version < 2) this.db.exec(`
+      BEGIN;
+      CREATE TABLE runs(id TEXT PRIMARY KEY, scope TEXT NOT NULL REFERENCES conversations(id), payload TEXT NOT NULL);
+      CREATE INDEX runs_scope ON runs(scope);
+      PRAGMA user_version=2;
       COMMIT;
     `);
   }

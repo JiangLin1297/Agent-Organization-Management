@@ -1,5 +1,7 @@
 import type { Artifact, Discovery, Member, Project, Task } from '../shared/domain.js';
 
+import type { TokenUsage } from '../shared/project-run.js';
+
 export interface Run {
   member: Member;
   task: Task;
@@ -9,6 +11,7 @@ export interface Run {
   signal: AbortSignal;
   delta(text: string): void;
   reference(id: string): void;
+  usage?(usage: TokenUsage): void;
   tool(name: string, args: unknown, callId: string): Promise<unknown>;
   approval(description: string, approvable: boolean): Promise<boolean>;
 }

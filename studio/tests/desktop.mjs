@@ -129,7 +129,48 @@ try {
   await expect(page.locator('.your-message pre')).toHaveText('const aom = 42;\n');
   await page.locator('.your-message').filter({ has: page.locator('pre') }).getByRole('button', { name: 'Copy text' }).click();
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('const aom = 42;');
-  console.log('Electron UI passed: setup, roster edit, attachment and artifact, simulated dispatch and return, dark mode, persistence, stop/resume, narrow layout, private keyboard send, code copy, saved connection and chief assistant briefing.');
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(1400, 940); });
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  const create = page.getByRole('dialog', { name: 'Create project', exact: true });
+  await create.getByLabel('Project name').fill('Release verification');
+  await create.getByLabel('Use a simulated team').check();
+  await create.getByLabel('Start with an empty roster').check();
+  await create.getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page.getByText('Describe the outcome you want.', { exact: false })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Message to the team' }).fill('Deliver a short pilot acceptance checklist and handover notes.');
+  await page.getByRole('button', { name: 'Plan project', exact: true }).click();
+  const planner = page.getByRole('dialog', { name: 'Plan project' });
+  await expect(planner.getByLabel('Planning model')).toBeVisible();
+  await planner.getByRole('button', { name: 'Draft organization' }).click();
+  const project = page.getByRole('region', { name: 'Project delivery' });
+  await expect(project.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible();
+  await expect(project.getByRole('list', { name: 'Organization chart' })).toBeVisible();
+  await expect(project.getByText('1 agent run', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'deliverable-1.md' })).toHaveCount(0);
+  await expect(project.getByLabel('Agent-run budget')).toHaveValue('7');
+  if (output) {
+    await project.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: resolve(output, 'project-plan.png'), animations: 'disabled' });
+  }
+  await project.getByRole('button', { name: 'Approve team and budget' }).click();
+  await expect(page.getByRole('heading', { name: 'Project delivery complete' })).toBeVisible();
+  await expect(project.getByRole('heading', { name: 'Delivered' })).toBeVisible();
+  await expect(project.getByText('7 / 7 agent runs')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'deliverable-1.md' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'deliverable-2.md' })).toBeVisible();
+  await project.getByText('Organization and task history', { exact: true }).click();
+  await project.getByText('Independent review · done', { exact: true }).first().click();
+  await expect(project.getByText('Changes requested · Add an explicit verification method to each criterion.')).toBeVisible();
+  if (output) await page.screenshot({ path: resolve(output, 'project-delivery.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: 'Organization', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Reporting structure' })).toBeVisible();
+
+  await app.close();
+  ({ app, page } = await launch());
+  await expect(page.getByRole('heading', { name: 'Project delivery complete' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'deliverable-2.md' })).toBeVisible();
+  console.log('Electron UI passed: setup, roster edit, attachment and artifact, simulated dispatch and return, dark mode, persistence, stop/resume, narrow layout, private keyboard send, code copy, saved connection, chief assistant briefing, and project planning, budget approval, bounded rework and delivery after restart.');
 } finally {
   await app.close();
   rmSync(profile, { recursive: true, force: true });

@@ -1,4 +1,4 @@
-# AOM Studio 0.2 pre-alpha
+# AOM Studio 0.3 pre-alpha
 
 ## Start from source
 
@@ -11,6 +11,15 @@ npm run dev
 ```
 
 Create an organization and a project. A real project asks you to choose a folder that you trust. To walk through the interface without sending data to model providers, choose **Use a simulated team** in the setup dialog. Simulation projects have two sample members and display **Simulation** in the transcript.
+
+## Plan and deliver a project
+
+1. Create a project and describe the outcome in its conversation. Click **Plan project** and choose a planning model. To try the complete workflow without provider calls, select **Use a simulated team** and **Start with an empty roster** during setup.
+2. Review the proposed reporting structure, model assignments, dependency order, and acceptance criteria. **Approve team and budget** creates the roster and starts execution. One planning run is authorized when requesting the draft and included in the displayed execution budget.
+3. Studio schedules tasks when their dependencies have passed. A separate reviewer checks any step that requests review. A reviewer can request one revision. A second rejection, exhausted budget, timeout, or interruption sends the run to **Needs attention** with the partial history available.
+4. After approval of all reviewed work, the manager posts the summary and downloadable Markdown artifacts in the same conversation. Open **Organization** to inspect the approved reporting structure.
+
+The cap counts admitted agent runs, including planning, reviews, revisions, and delivery. It is not a hard token or cash cap. Metered providers report observed input and output tokens. Local simulation does not charge a provider. See [project workflow verification](../docs/development/v0.3-project-workflow.md).
 
 ## Connections and team briefings
 
@@ -47,7 +56,7 @@ npm run package -- --linux deb --publish never
 npm run package -- --mac dmg --publish never
 ```
 
-Artifacts are written under `studio/release/`. On Windows, run the unsigned NSIS setup executable. On a Debian-family distribution, use `sudo apt install ./release/aom-studio_0.2.0-alpha.1_amd64.deb` from `studio/`. The platform-specific Claude dependencies come from the locked npm packages, so build on the target OS. Signing, notarization and macOS runtime verification are pending. GitHub Actions is configured to retain the Windows installer when its Windows job passes.
+Artifacts are written under `studio/release/`. On Windows, run the unsigned NSIS setup executable. On a Debian-family distribution, use `sudo apt install ./release/aom-studio_0.3.0-alpha.1_amd64.deb` from `studio/`. The platform-specific Claude dependencies come from the locked npm packages, so build on the target OS. Signing, notarization and macOS runtime verification are pending. GitHub Actions is configured to retain the Windows installer when its Windows job passes.
 
 ## Tests
 

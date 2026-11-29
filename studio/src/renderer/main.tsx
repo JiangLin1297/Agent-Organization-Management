@@ -3,10 +3,11 @@ import { createRoot } from 'react-dom/client';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type {
-  Artifact, Client, Command, DesktopApi, Discovery, Member, MemberInput, Message, Project, Result, Snapshot, Task,
+  Artifact, Client, Command, Conversation, DesktopApi, Discovery, Member, MemberInput, Message, Project, Result, Snapshot, Task,
 } from '../shared/domain.js';
 import { clientNames as clients, realClients, type Provider } from '../shared/connections.js';
 import { Connections } from './connections.js';
+import { ChoosePlanner, OrganizationChart, ProjectRunCard } from './project-work.js';
 import { BriefReview } from './briefing.js';
 import { Icon, Mark } from './icons.js';
 import './style.css';
@@ -14,7 +15,7 @@ import './style.css';
 declare global { interface Window { aom: DesktopApi } }
 
 const empty: Snapshot = { organizations: [], projects: [], conversations: [], members: [], tasks: [],
-  messages: [], approvals: [], artifacts: [], stopped: false, activity: [], streams: [] };
+  messages: [], projectRuns: [], approvals: [], artifacts: [], stopped: false, activity: [], streams: [] };
 type Page = 'chat' | 'organization' | 'settings';
 type Run = (command: Command) => Promise<Result | undefined>;
 
@@ -89,6 +90,9 @@ function App() {
   const project = data.projects.find(item => item.id === projectId);
   const conversation = data.conversations.find(item => item.id === conversationId && item.project === projectId);
   const roster = data.members.filter(item => item.project === projectId);
+  const projectRuns = data.projectRuns.filter(item => item.project === projectId);
+  const latestTeam = projectRuns.findLast(item => item.plan && item.members);
+  const projectActive = projectRuns.some(item => ['planning', 'approval', 'running'].includes(item.status));
   const busy = data.activity.length > 0 || data.tasks.some(item => item.status === 'queued');
 
   const run: Run = useCallback(async command => {
@@ -157,8 +161,13 @@ function App() {
 
   async function newConversation() {
     if (!project) { setSetup(true); return; }
-    const value = await run({ op: 'conversation', project: project.id, name: 'New conversation' }) as { id: string } | undefined;
-    if (value) { setConversationId(value.id); setPage('chat'); }
+    const value = await run({ op: 'conversation', project: project.id, name: 'New conversation' }) as Conversation | undefined;
+    if (value) {
+      setData(previous => previous.conversations.some(item => item.id === value.id) ? previous :
+        { ...previous, conversations: [...previous.conversations, value] });
+      setConversationId(value.id);
+      setPage('chat');
+    }
   }
 
   function selectProject(id: string) {
@@ -217,14 +226,16 @@ function App() {
               {!data.messages.some(message => visible(message.conversation)) && <div className="chat-empty">
                 <span className="empty-mark"><Mark/></span>
                 <h1>{project ? 'What should the team work on?' : 'Build your AI team'}</h1>
-                <p>{project ? 'Send a request to the team lead or address a member directly.' : 'Create a project, connect a native client and choose your team.'}</p>
+                <p>{project ? (roster.length ? 'Send a request to the team lead or plan a project.' : 'Describe the outcome you want. Studio can propose a team and a delivery plan.') : 'Create a project, connect a native client and choose your team.'}</p>
                 {!project ? <button className="button primary" onClick={() => setSetup(true)}>Create a project</button> :
                   !roster.length && <button className="button" onClick={() => setPage('organization')}>Configure the team</button>}
               </div>}
               {data.messages.filter(message => visible(message.conversation)).map(message => <TranscriptMessage key={message.id} message={message} artifacts={data.artifacts} run={run}/>)}
+              {projectRuns.filter(item => visible(item.conversation)).map(item => <ProjectRunCard key={item.id} item={item}
+                tasks={data.tasks} stopped={data.stopped} run={run}/>)}
               {data.tasks.filter(task => visible(task.conversation) && task.briefs && !task.dispatched && task.status === 'done')
                 .map(task => <BriefReview key={task.id} task={task} members={roster} paused={data.stopped} run={run}/>)}
-              {data.streams.filter(stream => visible(stream.conversation)).map(stream => {
+              {data.streams.filter(stream => visible(stream.conversation) && !data.tasks.some(task => task.id === stream.task && task.flow)).map(stream => {
                 const name = roster.find(member => member.id === stream.member)?.name ?? 'Agent';
                 return <article key={stream.task} className="message agent-message streaming"><Avatar name={name}/>
                   <div className="message-content"><header><strong>{name}</strong><span>Streaming</span></header>
@@ -240,10 +251,12 @@ function App() {
           </>}
         </div>
         {conversation && <Composer key={conversation.id} conversation={conversation.id} roster={roster}
-          stopped={data.stopped} busy={busy} demo={project?.demo ?? false} chief={project?.chief} run={run}/>}
+          stopped={data.stopped} busy={busy} demo={project?.demo ?? false} chief={project?.chief} projectActive={projectActive} run={run}/>}
       </>}
       {page === 'organization' && <Organization project={project} roster={roster} catalogs={catalogs} checking={checking}
-        discover={discover} run={run} setup={() => setSetup(true)}/>}
+        discover={discover} run={run} setup={() => setSetup(true)} chart={latestTeam?.plan && <OrganizationChart
+          plan={latestTeam.plan} candidates={latestTeam.candidates} members={latestTeam.members}
+          present={roster.map(member => member.id)} activity={data.activity}/>}/>}
       {page === 'settings' && <div className="page-content">
         <h1>Settings</h1><h2>Appearance</h2>
         <div className="row"><button className={`button ${theme === 'light' ? 'primary' : ''}`} onClick={() => setTheme('light')}>Light</button>
@@ -270,16 +283,21 @@ function App() {
       </div>
       {data.stopped && <footer className="paused-note">Team execution stopped</footer>}
     </aside>}
-    {setup && <Setup organizations={data.organizations} run={run} close={() => setSetup(false)} created={item => {
-      setProjectId(item.id); setConversationId(''); setPage(item.demo ? 'chat' : 'organization'); setSetup(false);
+    {setup && <Setup organizations={data.organizations} run={run} close={() => setSetup(false)} created={async item => {
+      const snapshot = await run({ op: 'snapshot' }) as Snapshot | undefined;
+      if (snapshot) {
+        setData(snapshot);
+        setConversationId(snapshot.conversations.find(thread => thread.project === item.id)?.id ?? '');
+      }
+      setProjectId(item.id); setPage('chat'); setSetup(false);
       if (innerWidth >= 1050) setRight(true);
     }}/>}
   </div>;
 }
 
 function TaskRow({ task, name, paused, run }: { task: Task; name?: string; paused: boolean; run: Run }) {
-  const retry = ['failed', 'interrupted', 'cancelled'].includes(task.status) && task.attempt < 3;
-  return <div className="task-row"><div><strong>{name ?? 'Former member'}</strong><span className={`task-status ${task.status}`}>{task.status}</span></div>
+  const retry = !task.flow && ['failed', 'interrupted', 'cancelled'].includes(task.status) && task.attempt < 3;
+  return <div className="task-row"><div><strong>{name ?? (task.flow?.stage === 'plan' ? 'Project planner' : 'Former member')}</strong><span className={`task-status ${task.status}`}>{task.status}</span></div>
     <p title={task.reason === 'result' ? 'Summarize the delivered result' : task.text}>{task.reason === 'result' ? 'Summarize delivered result' : task.text}</p>
     {task.error && <small>{task.error}</small>}
     {(task.status === 'queued' || task.status === 'running') && <button className="text-button" onClick={() => void run({ op: 'cancel', id: task.id })}>Cancel</button>}
@@ -287,8 +305,8 @@ function TaskRow({ task, name, paused, run }: { task: Task; name?: string; pause
   </div>;
 }
 
-function Composer({ conversation, roster, stopped, busy, demo, chief, run }: {
-  conversation: string; roster: Member[]; stopped: boolean; busy: boolean; demo: boolean; chief?: string; run: Run;
+function Composer({ conversation, roster, stopped, busy, demo, chief, projectActive, run }: {
+  conversation: string; roster: Member[]; stopped: boolean; busy: boolean; demo: boolean; chief?: string; projectActive: boolean; run: Run;
 }) {
   const [text, setText] = useState('');
   const [member, setMember] = useState('');
@@ -296,9 +314,11 @@ function Composer({ conversation, roster, stopped, busy, demo, chief, run }: {
   const [mention, setMention] = useState(false);
   const [files, setFiles] = useState<Artifact[]>([]);
   const [sending, setSending] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const lead = roster.find(item => item.lead);
   const selected = roster.find(item => item.id === member);
+  const canPlan = Boolean(text.trim()) && !stopped && !sending && !privateTurn && !files.length && !projectActive;
   const canSend = text.trim() && !stopped && (selected || lead) && !sending;
 
   function choose(item: Member) {
@@ -325,6 +345,8 @@ function Composer({ conversation, roster, stopped, busy, demo, chief, run }: {
   }
 
   return <footer className="composer-area"><div className="composer-wrap">
+    {planning && <ChoosePlanner conversation={conversation} goal={text} run={run}
+      close={() => setPlanning(false)} started={() => { setText(''); setPlanning(false); setMention(false); }}/>}
     {mention && <div className="mention-menu" role="group" aria-label="Choose recipient">
       <button onClick={() => { setMember(''); setPrivate(false); setMention(false); input.current?.focus(); }}>Team lead · {lead?.name ?? 'Unassigned'}</button>
       {roster.map(item => <button key={item.id} onClick={() => choose(item)}><Avatar name={item.name}/>{item.name}<small>{item.role}</small></button>)}
@@ -340,7 +362,7 @@ function Composer({ conversation, roster, stopped, busy, demo, chief, run }: {
           if (event.key === 'Escape') setMention(false);
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            if (mention) setMention(false); else void send();
+            if (mention) setMention(false); else if (!roster.length && canPlan) setPlanning(true); else void send();
           }
         }}/>
       {files.length > 0 && <div className="attached">{files.map(file => <span className="file-chip" key={file.id}>{file.name}
@@ -349,6 +371,8 @@ function Composer({ conversation, roster, stopped, busy, demo, chief, run }: {
         <IconButton name="attach" label="Attach a text file" disabled={files.length >= 4} onClick={() => {
           void run({ op: 'attachment', conversation }).then(value => { if (value) setFiles(previous => [...previous, value as Artifact].slice(0, 4)); });
         }}/>
+        <button className="button compact" type="button" disabled={!canPlan}
+          onClick={() => setPlanning(true)}>Plan project</button>
         {chief && <button className="button compact" type="button" title="Draft briefs from the text in the composer"
           disabled={!text.trim() || stopped || sending || files.length > 0 || privateTurn}
           onClick={() => void draft()}>Draft team briefs</button>}
@@ -360,9 +384,9 @@ function Composer({ conversation, roster, stopped, busy, demo, chief, run }: {
   </div></footer>;
 }
 
-function Organization({ project, roster, catalogs, checking, discover, run, setup }: {
+function Organization({ project, roster, catalogs, checking, discover, run, setup, chart }: {
   project?: Project; roster: Member[]; catalogs: Partial<Record<Client, Discovery>>; checking: Client | null;
-  discover: (client: Client) => Promise<void>; run: Run; setup: () => void;
+  discover: (client: Client) => Promise<void>; run: Run; setup: () => void; chart?: React.ReactNode;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const selected = roster.find(member => member.id === editing);
@@ -371,6 +395,7 @@ function Organization({ project, roster, catalogs, checking, discover, run, setu
     {project && <button className="button primary" onClick={() => setEditing('new')}><Icon name="plus" size={16}/>Add member</button>}</div>
     {!project ? <div className="inline-empty"><p>Create a project to configure a team.</p><button className="button" onClick={setup}>Create a project</button></div> : <>
       <p className="muted">{project.name} · {project.demo ? 'Simulated team' : 'Connected clients'}</p>
+      {chart && <section className="project-work"><h3>Reporting structure</h3>{chart}</section>}
       <section className="settings-item"><div><h3>Chief assistant</h3><p>Drafts role prompts and task briefs for your review.</p></div>
         <select className="field" aria-label="Chief assistant" value={project.chief ?? ''} onChange={event => {
           void run({ op: 'chief', project: project.id, member: event.target.value || null });
@@ -434,12 +459,13 @@ function MemberEditor({ project, member, first, catalogs, checking, discover, ru
 }
 
 function Setup({ organizations, run, close, created }: {
-  organizations: Snapshot['organizations']; run: Run; close: () => void; created: (project: Project) => void;
+  organizations: Snapshot['organizations']; run: Run; close: () => void; created: (project: Project) => Promise<void>;
 }) {
   const [org, setOrg] = useState(organizations[0]?.id ?? '');
   const [name, setName] = useState('');
   const [orgName, setOrgName] = useState('');
   const [simulation, setSimulation] = useState(false);
+  const [emptyRoster, setEmptyRoster] = useState(false);
   const [working, setWorking] = useState(false);
   const modal = useRef<HTMLDialogElement>(null);
   useEffect(() => { modal.current?.showModal(); }, []);
@@ -451,8 +477,8 @@ function Setup({ organizations, run, close, created }: {
         const organization = org || (await run({ op: 'organization', name: orgName }) as { id: string } | undefined)?.id;
         if (!organization) return;
         setOrg(organization);
-        const project = await run({ op: 'project', organization, name, demo: simulation }) as Project | null | undefined;
-        if (project) created(project);
+        const project = await run({ op: 'project', organization, name, demo: simulation, emptyRoster }) as Project | null | undefined;
+        if (project) await created(project);
       } finally { setWorking(false); }
     })();
   }}>
@@ -462,7 +488,9 @@ function Setup({ organizations, run, close, created }: {
     {!org && <label>Organization name<input autoFocus required maxLength={100} value={orgName} onChange={event => setOrgName(event.target.value)}/></label>}
     <label>Project name<input required maxLength={100} value={name} onChange={event => setName(event.target.value)}/></label>
     <label className="check"><input type="checkbox" checked={simulation} onChange={event => setSimulation(event.target.checked)}/>Use a simulated team</label>
-    <p className="muted">{simulation ? 'Includes two sample members and makes no provider calls.' : 'Studio will ask you to choose the project folder.'}</p>
+    {simulation && <label className="check"><input type="checkbox" checked={emptyRoster} onChange={event =>
+      setEmptyRoster(event.target.checked)}/>Start with an empty roster</label>}
+    <p className="muted">{simulation ? 'Simulation makes no provider calls.' : 'Studio will ask you to choose the project folder.'}</p>
     <div className="editor-footer"><button className="button primary" disabled={working}>{working ? 'Creating…' : 'Create project'}</button></div>
   </form></dialog>;
 }
