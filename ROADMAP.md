@@ -1,14 +1,14 @@
-# AOM Studio roadmap
+# AOM Studio 路线图
 
-Separate product versioning (0.x) from research versioning (V5.5 and later). No dates are promised.
+Studio 产品与 V5.5 研究归档独立维护。版本状态以对应的实现 PR 和验收记录为准。[版本与验收索引](docs/README.md#版本与分支)
 
-| Milestone | Deliverable | State |
-|---|---|---|
-| V0.1 | Chat-first Windows desktop; Codex + second real CLI adapter; roles/model selection; persisted messages; autonomous bounded task handoff; approvals | Planned |
-| V0.2 | Custom roles, reusable lineups, org chart, richer permission controls | Planned |
-| V0.3 | Model/agent catalog, source-aware benchmarks, role fit and filters | Planned |
-| V0.4 | Project board, artifacts, review, budgets, performance | Planned |
-| V0.5 | Adaptive organization selection, measured collaboration outcomes | Planned |
-| V1.0 | Stable runtime, portable team templates, documented extensions | Planned |
+| 里程碑 | 交付重点 | 状态 |
+| --- | --- | --- |
+| 0.1 | 桌面对话、Agent 适配器、角色阵容、任务通信与审批 | 预览实现，草稿 PR #3 |
+| 0.2 | 国内模型直连、Claude Code 可选后端、总助理简报与经确认派单 | 预览实现，草稿 PR #4 |
+| 0.3 | 从项目目标生成阵容、汇报关系和依赖图。一次审批后执行、审核返工并交付 | 预览实现，草稿 PR #5。桌面模拟闭环已验收，跨账号推理仍待验收 |
+| 0.4 | 模型和工具能力目录、可追溯评测、金额预算、更多成果类型 | 规划 |
+| 0.5 | 阵容选择改进、质量与成本的对照实验 | 规划 |
+| 1.0 | 稳定运行时、可移植阵容和扩展接口 | 规划 |
 
-Separate feasibility track: Doubao Work / Feishu, official interfaces and authorized workflow; no unsupported claims. Advance each milestone only after executable acceptance checks. Research V6: revise theory and benchmark real workloads, only after evidence exists.
+豆包工作伙伴、飞书和其他办公平台单独跟踪官方授权及可用工具。研究方向包含真实任务上的组织规则和成本对比。[产品愿景](docs/product/vision.md) · [研究归档](research/README.md)

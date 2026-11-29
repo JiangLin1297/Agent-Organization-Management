@@ -1,30 +1,41 @@
-# Architecture (proposed)
+# AOM Studio 架构概览
 
-## Boundaries
+本页描述 0.3 预览的运行边界。实现与测试固定到 [0.3 预览提交](https://github.com/JiangLin1297/Agent-Organization-Management/tree/9b78820a45bfafc4247843a3e4bf6be3e18bb800/studio)，对应 [版本与验收索引](../README.md)。
 
-Electron desktop shell + React/TypeScript renderer; local Node runtime in main/utility process; SQLite durable state. Start with a single-user Windows desktop. Renderer uses typed, validated IPC through preload; contextIsolation on, nodeIntegration off; no raw shell or database in renderer. Prefer stable supported Node/Electron versions, pinned dependencies and lockfile.
+```mermaid
+flowchart TD
+  UI["项目对话与组织图"] --> IPC["Preload 命令边界"]
+  IPC --> MAIN["Electron 主进程"]
+  MAIN --> RUN["消息与项目调度"]
+  RUN --> DB["SQLite 与本地产物"]
+  RUN --> AD["Agent 适配器"]
+  AD --> CX["Codex app-server"]
+  AD --> CC["Claude Code SDK"]
+  AD --> API["厂商模型 API"]
+```
 
-Core domains: Workspace, Project, Conversation, Role, AgentInstance, Adapter, ModelOption, Message, Task, Artifact, Approval, RunEvent. An AgentInstance is a role + adapter + supported model setting + workspace/policy + provider session reference. Do not equate a model with a client.
+## 模块边界
 
-## Adapter contract
+| 模块 | 职责 |
+| --- | --- |
+| `src/renderer/` | React 对话、阵容、连接配置、组织图、审批和交付界面 |
+| `src/shared/` | IPC 命令校验、领域类型、项目计划约束与预算计算 |
+| `src/main/runtime.ts` | 消息、任务队列、角色权限、停止和适配器调度 |
+| `src/main/project-run.ts` | 计划校验、阵容创建、任务依赖、审核返工和交付 |
+| `src/main/store.ts` | SQLite 迁移、项目和对话数据、任务与审批记录 |
+| `src/main/{codex,claude,provider,mock}.ts` | 原生客户端、模型 API 和标记明确的模拟适配器 |
 
-discover / connect / disconnect / listModels (if exposed) / startSession / resumeSession / sendTurn / cancelTurn / onEvent / respondApproval. Normalize streamed text, tool status, completion, failure, approvals and usage when exposed. Mark unsupported capabilities explicitly. Preserve native thread IDs; do not claim resume unless tested. Use subprocess spawn with args, not shell concatenation, no secret exposure.
+渲染器通过隔离的 preload 和运行时校验提交命令。主进程持有数据库、文件读写与厂商连接。岗位、客户端、模型和工具权限分别配置。
 
-- Codex: documented app-server protocol preferred; verify installed version, official authentication and actual thread/turn/event schemas. See https://developers.openai.com/blog/codex-as-a-platform .
-- Second real client: ACP compatible client or supported documented CLI/SDK with resumable/structured messages and scoped communication tools. Verify installation and model support. See https://agentclientprotocol.com/ and https://github.com/agentclientprotocol/registry .
-- Doubao Work / Feishu: separately investigate official supported APIs/MCP and auth; if not possible show unavailable. Official Feishu integration is not equivalent to Doubao.
-- Mock adapter: tests/demo only, always explicitly labeled.
+## 两条任务路径
 
-## Message bus
+- **对话任务。** 通过允许的成员工具发送消息、委派任务、报告进度、提交结果和请求审批。队列负责调度、去重、限时和停止。
+- **项目交付。** 计划员从配置可用的候选模型提出组织和依赖。用户确认后创建阵容并按顺序调度满足依赖的任务。审核可以要求一次返工，阻塞或中断时保留已有记录。总经理完成汇总后，主进程在原对话发布 Markdown 产物。
 
-Store typed envelope: id, conversationId, senderId, recipientIds, kind, taskId, parentId, traceId, sequence, timestamp, content/artifactRefs, delivery status, idempotency key. Sender identity comes from authenticated per-agent tool session, not user-supplied fields. Persist before delivery; one active turn per session; queue busy recipients; explicit retry/timeout; no silent replay of side effects. Recover interrupted jobs as interrupted pending user review.
+## 连接与权限
 
-Expose scoped MCP (or supported equivalent) tools: list_members, send_message, assign_task, report_progress, submit_result, request_help, request_approval. Tool response confirms durable acceptance, not completion. Recipient wakeup schedules a real turn with bounded relevant context; do not merely append text to UI. Deliver responses back to requester and user-visible transcript. Prevent unbounded recursion and broadcast storms: max hops, max turns, deadline, cancellation, configurable concurrency; default bounded and visible. Agent messages cannot elevate privileges. Assignment authorization based on role and project scope.
+Codex 通过本地 app-server 和官方登录，Claude Code 通过 SDK 和进程内 MCP。DeepSeek、GLM、千问和豆包模型也可使用厂商 API。账户、模型可用性与推理由各厂商决定。模拟适配器仅用于本地演示和测试。
 
-## Storage / safety
+项目阶段使用已批准的阵容，只开放进度与结果工具。执行者接收任务简报和相关依赖片段，审核者接收受支持长度内的完整成果和验收标准。当前交付范围为文本和 Markdown。批准的运行次数上限包含规划、审核、返工和汇总，部分适配器提供 Token 用量数据。[项目流程验收](https://github.com/JiangLin1297/Agent-Organization-Management/blob/9b78820a45bfafc4247843a3e4bf6be3e18bb800/docs/development/v0.3-project-workflow.md)
 
-Local SQLite migrations, foreign keys, transaction and idempotency; attachments inside approved project/artifact roots, canonical path validation (including symlink escape), size/type checks. Never pass credentials through transcript. Do not expose MCP endpoint to LAN by default; prefer stdio or authenticated loopback with per-agent capability token. Forward native approvals, deny by default where policy requires. Stop cancels in-flight adapter turn and queued work, record uncertain external side effects; do not claim rollback. UI reflects actual events. No hidden cloud telemetry.
-
-## Acceptance
-
-See product MVP and handoff. Exact integration choice may change after verifying protocol; document deviations, tradeoffs and tested capabilities.
+SQLite 和产物保存在本机。真实推理会把执行所需上下文发往所选厂商。凭据经主进程处理，安全存储可用时加密保存。中断的任务保留记录并等待处理。参阅 [安全说明](../../SECURITY.md)。
