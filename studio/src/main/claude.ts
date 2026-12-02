@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { providerProfiles, type ProviderConfig } from '../shared/connections.js';
 import { configuredCatalog, selectModel, type GetConfig } from './provider.js';
@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { createSdkMcpServer, query, tool, type Options } from '@anthropic-ai/claude-agent-sdk';
 import { promptText } from './codex.js';
 import type { Adapter } from './adapter.js';
-import { tools, toolNames, projectToolNames, projectInstructions } from './tools.js';
+import { tools, offeredTools, projectInstructions } from './tools.js';
 
 const defaults: Options = {
   strictMcpConfig: true, settingSources: [], tools: [],
@@ -23,6 +23,10 @@ export function claudeEnvironment(backend: ClaudeBackend, config: ProviderConfig
     'SYSTEMDRIVE', 'COMSPEC', 'PATHEXT', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'HTTPS_PROXY',
     'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR']);
   const env = Object.fromEntries(Object.entries(host).filter(([name]) => system.has(name.toUpperCase())));
+  if (process.platform === 'win32') {
+    const gitBash = host.CLAUDE_CODE_GIT_BASH_PATH || (host.ProgramFiles && join(host.ProgramFiles, 'Git', 'bin', 'bash.exe'));
+    if (gitBash && existsSync(gitBash)) env.CLAUDE_CODE_GIT_BASH_PATH = gitBash;
+  }
   return { ...env, CLAUDE_CONFIG_DIR: configDir,
     ANTHROPIC_BASE_URL: providerProfiles[backend].anthropic, ANTHROPIC_AUTH_TOKEN: config.key,
     ANTHROPIC_MODEL: config.model, ANTHROPIC_DEFAULT_OPUS_MODEL: config.model,
@@ -92,7 +96,7 @@ export function createClaudeAdapter(backend?: ClaudeBackend, get?: GetConfig, se
       try {
         run.signal.throwIfAborted();
         const project = Boolean(run.task?.flow);
-        const names = project ? projectToolNames : toolNames;
+        const names = offeredTools(run);
         const permissions = new Set(names.map(mcpName));
         const server = createSdkMcpServer({ name: 'aom', version: '0.1.0', tools: names.map(name =>
           tool(name, tools[name].description, tools[name].schema.shape, async args => {
@@ -126,8 +130,8 @@ export function createClaudeAdapter(backend?: ClaudeBackend, get?: GetConfig, se
           if (message.type === 'result') {
             const usage = Object.values(message.modelUsage ?? {}).reduce((sum, value) => ({
               input: sum.input + value.inputTokens + (value.cacheReadInputTokens ?? 0) + (value.cacheCreationInputTokens ?? 0),
-              output: sum.output + value.outputTokens,
-            }), { input: 0, output: 0 });
+              output: sum.output + value.outputTokens, cachedInput: sum.cachedInput + (value.cacheReadInputTokens ?? 0),
+            }), { input: 0, output: 0, cachedInput: 0 });
             if (Number.isSafeInteger(usage.input) && Number.isSafeInteger(usage.output) &&
               (usage.input || usage.output)) run.usage?.(usage);
             if (message.subtype === 'success' && !message.is_error) return message.result;

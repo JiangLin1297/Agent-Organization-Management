@@ -15,14 +15,18 @@ test('Codex protocol fixture discovers native-reported model values', async () =
 
 test('Codex protocol fixture handles scoped tools, approval callback, streaming and completion', async () => {
   const events = [];
-  const result = await adapter.run({
-    member: { model: '', effort: '' }, project: { root: process.cwd() }, prompt: 'start', attachments: [],
+  const usage = [];
+  const vision = createCodexAdapter(process.execPath, [fixture, 'image-turn']);
+  const result = await vision.run({
+    member: { model: '', effort: '' }, project: { root: process.cwd() }, prompt: 'start',
+    attachments: [{ artifact: { name: 'fixture.png', image: 'png' }, imagePath: 'scoped-fixture.png' }],
     signal: new AbortController().signal,
-    delta: text => events.push(text), reference: id => events.push(id),
+    usage: value => usage.push(value), delta: text => events.push(text), reference: id => events.push(id),
     tool: async name => { events.push(name); return []; },
     approval: async (description, allowed) => { assert.equal(allowed, false); events.push(description); return false; },
   });
   assert.equal(result, 'fixture output');
+  assert.deepEqual(usage, [{ input: 110, output: 20, cachedInput: 40 }]);
   assert.deepEqual(events, ['fixture-thread', 'list_members', 'fixture command', 'fixture output']);
 });
 
@@ -36,6 +40,18 @@ test('Codex protocol fixture interrupts an active native turn', async () => {
   await assert.rejects(turn, /did not complete|closed/);
 });
 
+test('Codex uses ChatGPT HTTPS streaming without overriding a configured custom provider', async () => {
+  const modes = process.env.AOM_CODEX_TRANSPORT === 'native' ? ['custom-provider'] : ['verify-https', 'custom-provider'];
+  for (const mode of modes) {
+    const adapter = createCodexAdapter(process.execPath, [fixture, mode]);
+    assert.equal(await adapter.run({
+      member: {}, project: { root: process.cwd() }, prompt: 'start', attachments: [],
+      signal: new AbortController().signal, reference() {}, delta() {}, tool: async () => [],
+      approval: async () => false,
+    }), 'fixture output');
+  }
+});
+
 test('Codex refuses a provider policy that allows network access', async () => {
   const unsafe = createCodexAdapter(process.execPath, [fixture, 'loose-policy']);
   await assert.rejects(unsafe.run({
@@ -43,6 +59,15 @@ test('Codex refuses a provider policy that allows network access', async () => {
     signal: new AbortController().signal,
     reference: () => assert.fail('Policy should be checked before a turn starts'),
   }), /required read-only policy/);
+});
+
+test('Codex refuses an inherited MCP server still enabled after applying thread restrictions', async () => {
+  const unsafe = createCodexAdapter(process.execPath, [fixture, 'active-mcp']);
+  await assert.rejects(unsafe.run({
+    member: {}, project: { root: process.cwd() }, prompt: 'start', attachments: [],
+    signal: new AbortController().signal,
+    reference: () => assert.fail('MCP status must be checked before starting inference'),
+  }), /extra MCP servers/);
 });
 
 test('ChatGPT browser login accepts only an authorized origin and observes matching completion', async () => {

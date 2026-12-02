@@ -7,7 +7,7 @@ export interface Run {
   task: Task;
   project: Project;
   prompt: string;
-  attachments: { artifact: Artifact; text: string }[];
+  attachments: { artifact: Artifact; text?: string; imagePath?: string }[];
   signal: AbortSignal;
   delta(text: string): void;
   reference(id: string): void;

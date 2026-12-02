@@ -1,0 +1,25 @@
+.page-content .hr-entry-title { margin: 0; }
+.editor.hr-dialog { width: min(940px, calc(100vw - 28px)); padding: clamp(15px, 3vw, 25px); }
+.hr-dialog > * + * { margin-top: 12px; }
+.hr-dialog p { line-height: 1.5; }
+.hr-dialog .hr-warning { color: var(--error); }
+.hr-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.hr-fields input, .hr-fields select { min-height: 40px; }
+.hr-table-scroll { overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.hr-table { width: 100%; min-width: 560px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.hr-table th, .hr-table td { text-align: start; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+.hr-table thead { background: var(--sidebar); }
+.hr-table tbody tr:last-child > * { border-bottom: 0; }
+.hr-table small { display: block; margin-top: 3px; line-height: 1.4; font-weight: 400; overflow-wrap: anywhere; }
+.hr-table td:last-child { white-space: nowrap; }
+.hr-source { color: var(--focus); display: inline-block; padding: 3px 0; }
+.hr-connect { padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--sidebar); }
+.hr-connect .connection-card { padding-bottom: 0; }
+.connection-picker { display: grid; gap: 6px; max-width: 360px; margin: 12px 0; }
+.hr-connected-models { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.hr-connected-models ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.hr-available-model { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.hr-available-model small { display: block; overflow-wrap: anywhere; color: var(--muted); }
+@media (max-width: 650px) {
+  .hr-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

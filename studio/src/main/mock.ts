@@ -1,4 +1,5 @@
 import { setTimeout } from 'node:timers/promises';
+import type { ResultHandoff } from '../shared/domain.js';
 import type { Adapter } from './adapter.js';
 
 export const mockAdapter: Adapter = {
@@ -6,24 +7,44 @@ export const mockAdapter: Adapter = {
   async run(run) {
     let text: string;
     if (run.task.flow) {
-      const stage = run.task.flow.stage;
+      const { stage, step, revision } = run.task.flow;
+      const chinese = (JSON.parse(run.prompt) as { language?: string }).language?.includes('Simplified Chinese');
+      const local = (english: string, chineseText: string) => chinese ? chineseText : english;
+      const owner = local('Project manager', '项目经理');
+      const writer = local('Writer', '文档撰写员');
+      const reviewer = local('Reviewer', '独立审核员');
       if (stage === 'plan') return JSON.stringify({
         manager: 'lead', members: [
-          { key: 'lead', name: 'Ari', role: 'Project manager', candidate: 'model-0', reportsTo: null, instructions: 'Verify scope and consolidate deliverables.', rationale: 'One accountable lead for the project.' },
-          { key: 'maker', name: 'Jules', role: 'Writer', candidate: 'model-0', reportsTo: 'lead', instructions: 'Produce the requested project documents.', rationale: 'Keeps execution context focused.' },
-          { key: 'reviewer', name: 'Sam', role: 'Reviewer', candidate: 'model-0', reportsTo: 'lead', instructions: 'Check the draft against its acceptance criteria.', rationale: 'Reviews independently of the writer.' },
+          { key: 'lead', name: owner, role: owner, candidate: 'model-0', reportsTo: null,
+            instructions: local('Verify scope and consolidate deliverables.', '核对范围并汇总交付成果。'),
+            rationale: local('One accountable lead for the project.', '由一名负责人对项目交付负责。') },
+          { key: 'maker', name: writer, role: writer, candidate: 'model-0', reportsTo: 'lead',
+            instructions: local('Produce the requested project documents.', '编写所需项目文档。'),
+            rationale: local('Keeps execution context focused.', '专注于执行和文档编写。') },
+          { key: 'reviewer', name: reviewer, role: reviewer, candidate: 'model-0', reportsTo: 'lead',
+            instructions: local('Check the draft against its acceptance criteria.', '按验收标准审核草稿。'),
+            rationale: local('Reviews independently of the writer.', '由撰写人以外的成员独立审核。') },
         ], steps: [
-          { key: 'draft', title: 'Draft the acceptance checklist', assignee: 'maker', reviewer: 'reviewer', dependsOn: [], brief: 'Write an acceptance checklist for the requested goal.', acceptance: 'Each criterion names an owner and verification method.' },
-          { key: 'handover', title: 'Prepare the handover notes', assignee: 'maker', reviewer: null, dependsOn: ['draft'], brief: 'Use the reviewed checklist to write concise handover notes.', acceptance: 'Includes the reviewed checklist and owners.' },
+          { key: 'draft', title: local('Draft the acceptance checklist', '编写验收清单'), assignee: 'maker', reviewer: 'reviewer', dependsOn: [],
+            brief: local('Write an acceptance checklist for the requested goal.', '根据目标编写验收清单。'),
+            acceptance: local('Each criterion names an owner and verification method.', '每项标准均注明负责人和验证方法。') },
+          { key: 'handover', title: local('Prepare the handover notes', '编写交接说明'), assignee: 'maker', reviewer: null, dependsOn: ['draft'],
+            brief: local('Use the reviewed checklist to write concise handover notes.', '根据通过审核的清单编写简明交接说明。'),
+            acceptance: local('Includes the reviewed checklist and owners.', '包含审核通过的清单和负责人。') },
         ],
       });
-      if (stage === 'review') return JSON.stringify(run.task.flow.revision
-        ? { decision: 'pass', feedback: 'Each criterion has an owner and a verification method.' }
-        : { decision: 'revise', feedback: 'Add an explicit verification method to each criterion.' });
-      if (stage === 'deliver') return '### Project delivery complete\n\nThe revised checklist passed independent review. The handover notes are ready. This is a simulated delivery.';
-      return run.task.flow.revision ? '## Reviewed checklist\n\n- Owner: release lead. Verify using a smoke test.'
-        : run.task.flow.step === 'handover' ? '## Handover\n\nThe release lead owns the approved smoke test.'
-          : '## Draft checklist\n\n- Confirm the release scope with the release lead.';
+      if (stage === 'review') return JSON.stringify(revision
+        ? { decision: 'pass', feedback: local('Each criterion has an owner and a verification method.', '每项标准都有负责人和验证方法。') }
+        : { decision: 'revise', feedback: local('Add an explicit verification method to each criterion.', '请为每项标准补充明确的验证方法。') });
+      if (stage === 'deliver') return local(
+        '### Project delivery complete\n\nThe revised checklist passed independent review. The handover notes are ready. This is a simulated delivery.',
+        '### 项目交付完成\n\n修订后的验收清单通过了独立审核，交接说明已准备好。此次交付为模拟。');
+      if (revision) return local('## Reviewed checklist\n\n- Owner: release lead. Verify using a smoke test.',
+        '## 审核通过的验收清单\n\n- 负责人：发布负责人。验证方法：运行冒烟测试。');
+      if (step === 'handover') return local('## Handover\n\nThe release lead owns the approved smoke test.',
+        '## 交接说明\n\n由发布负责人执行已通过审核的冒烟测试。');
+      return local('## Draft checklist\n\n- Confirm the release scope with the release lead.',
+        '## 验收清单草稿\n\n- 与发布负责人确认发布范围。');
     }
     if (run.task.reason === 'briefing') {
       const prompt = JSON.parse(run.prompt) as { recipients: { id: string; role: string }[] };
@@ -33,11 +54,13 @@ export const mockAdapter: Adapter = {
       })));
     }
     if (run.task.reason === 'result') {
-      const result = JSON.parse(run.task.text) as { result: string; status: string };
-      if ('results' in result) return '### Team briefing complete\n\nThe approved briefs have been executed in the simulated workspace.';
-      text = result.status === 'done'
-        ? '### Team handoff complete\n\nRowan’s checklist covers ownership, decisions and the first review. The draft is attached to Rowan’s result.'
-        : `### Team handoff needs review\n\nThe worker returned ${result.status}: ${result.result}`;
+      const { request } = JSON.parse(run.prompt) as { request: ResultHandoff | string };
+      if (typeof request !== 'string' && request.kind === 'briefing') {
+        return '### Team briefing complete\n\nThe approved briefs have been executed in the simulated workspace.';
+      }
+      text = typeof request !== 'string' && request.status === 'done'
+        ? '### Team handoff complete\n\nThe checklist covers ownership, decisions and the first review. The draft is attached to the result.'
+        : `### Team handoff needs review\n\n${typeof request === 'string' ? request : `The worker returned ${request.status}: ${request.result}`}`;
     } else if (['assignment', 'message', 'briefed'].includes(run.task.reason)) {
       text = 'I drafted an opening checklist for the project.\n\n- Confirm the project goal and owner.\n- Keep a short record of decisions.\n- Schedule a review after the first handoff.\n\n> This is a simulated result.';
       await run.tool('report_progress', { text: 'Drafting the opening checklist.' }, 'progress');
@@ -45,7 +68,7 @@ export const mockAdapter: Adapter = {
       const members = await run.tool('list_members', {}, 'roster') as { id: string }[];
       const target = members.find(member => member.id !== run.member.id);
       if (target) await run.tool('assign_task', { member: target.id, text: run.task.text }, 'delegate');
-      text = target ? 'I handed this off to Rowan. I’ll summarize the result when it arrives.' : 'There is no other team member to assign.';
+      text = target ? 'I handed this off to the assigned team member. I’ll summarize the result when it arrives.' : 'There is no other team member to assign.';
     } else text = 'Received your message in the simulated workspace.';
     for (const line of text.split('\n')) {
       await setTimeout(40, undefined, { signal: run.signal });

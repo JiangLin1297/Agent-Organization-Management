@@ -11,7 +11,7 @@
     "build": "tsc -p tsconfig.main.json && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests",
-    "test": "npm run build && node --test tests/runtime.test.mjs tests/adapters.test.mjs tests/providers.test.mjs tests/project-run.test.mjs",
+    "test": "npm run build && node --test tests/runtime.test.mjs tests/adapters.test.mjs tests/providers.test.mjs tests/project-run.test.mjs tests/hr-catalog.test.mjs",
     "test:desktop": "node tests/desktop.mjs",
     "package": "npm run build && electron-builder",
     "package:win": "npm run build && electron-builder --win nsis",

@@ -7,13 +7,15 @@ import { _electron as electron, expect } from '@playwright/test';
 const profile = mkdtempSync(join(tmpdir(), 'aom-desktop-'));
 const output = process.env.AOM_SCREENSHOTS;
 const installed = process.env.AOM_INSTALLED_EXE;
+const fakeAudio = process.env.AOM_TEST_AUDIO;
+const audioFlags = fakeAudio ? ['--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${fakeAudio}`] : [];
 const clientFlags = process.env.AOM_HEADLESS_TEST === '1'
   ? ['--ozone-platform=headless', '--screen-info={0,0 1440x1000}', '--disable-gpu', '--disable-dev-shm-usage', '--no-sandbox'] : [];
 
 async function launch() {
   const app = await electron.launch({
     executablePath: installed,
-    args: [...clientFlags, `--user-data-dir=${profile}`, ...(installed ? [] : ['.', '--aom-ui-test'])],
+    args: [...clientFlags, ...audioFlags, `--user-data-dir=${profile}`, ...(installed ? [] : ['.', '--aom-ui-test'])],
     cwd: process.cwd(),
     timeout: 20_000,
   });
@@ -22,6 +24,9 @@ async function launch() {
 
 let { app, page } = await launch();
 try {
+  await page.locator('#root .app-shell').waitFor();
+  await page.evaluate(() => localStorage.setItem('locale', 'en'));
+  await page.reload();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await expect(page.getByRole('heading', { name: 'Build your AI team' })).toBeVisible();
@@ -33,10 +38,27 @@ try {
   await expect(page.getByRole('heading', { name: 'What should the team work on?' })).toBeVisible();
   await page.getByRole('button', { name: 'Organization', exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).last().click();
+  const editor = page.getByRole('dialog', { name: 'Member configuration' });
+  await editor.getByText('Employee prompt library', { exact: true }).click();
+  await editor.getByLabel('Prompt template').selectOption('tester');
+  await editor.getByRole('button', { name: 'Apply prompt', exact: true }).click();
+  await expect(editor.getByLabel('Role', { exact: true })).toHaveValue('QA tester');
+  await expect(editor.getByLabel('Responsibilities')).toHaveValue(/table of checks and evidence/);
+  await editor.getByLabel('Responsibilities').fill('QA fixture instructions. Return reproducible evidence.');
+  await editor.getByText('Save current role and responsibilities as a prompt', { exact: true }).click();
+  await editor.getByLabel('Prompt name').fill('QA fixture');
+  await editor.getByRole('button', { name: 'Save as new prompt' }).click();
+  await expect(editor.getByRole('status')).toHaveText('Employee prompt saved.');
+  await editor.getByRole('button', { name: 'Close member editor', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).last().click();
+  await editor.getByText('Employee prompt library', { exact: true }).click();
+  await editor.getByLabel('Prompt template').selectOption({ label: 'QA fixture' });
+  await editor.getByRole('button', { name: 'Apply prompt', exact: true }).click();
+  await expect(editor.getByLabel('Responsibilities')).toHaveValue('QA fixture instructions. Return reproducible evidence.');
   await page.getByLabel('Role', { exact: true }).fill('Project researcher');
   await page.getByLabel('Responsibilities').fill('Prepare short checklists and report findings.');
   await page.getByRole('button', { name: 'Save member' }).click();
-  await expect(page.getByText('Project researcher · Simulation')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Project researcher · Simulation', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New conversation', exact: true }).first().click();
   const breadcrumb = page.getByRole('heading', { name: 'What should the team work on?' });
   await expect(breadcrumb).toBeVisible();
@@ -48,9 +70,22 @@ try {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [paths.file] });
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: paths.exported });
   }, { file, exported });
-  await page.getByRole('button', { name: 'Attach a text file' }).click();
+  await page.getByRole('button', { name: 'Attach a file or image' }).click();
   await expect(page.getByText('brief.md', { exact: true })).toBeVisible();
-  await page.getByRole('textbox', { name: 'Message to the team' }).fill('Mira, ask Rowan to draft a short project kickoff checklist. Summarize the result here.');
+  const draftBox = page.getByRole('textbox', { name: 'Message to the team' });
+  await draftBox.fill('Keep this work in progress.');
+  await page.locator('.recipient').click();
+  await page.getByRole('group', { name: 'Choose recipient' }).getByRole('button', { name: /Project researcher/ }).click();
+  await page.getByLabel('Private turn').check();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Project Atlas', exact: true }).click();
+  await expect(draftBox).toHaveValue('Keep this work in progress.');
+  await expect(page.getByText('brief.md', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Private turn')).toBeChecked();
+  await page.locator('.recipient').click();
+  await page.getByRole('group', { name: 'Choose recipient' }).getByRole('button', { name: /Team lead/ }).first().click();
+  await page.getByRole('textbox', { name: 'Message to the team' }).fill('Team lead, ask the project researcher to draft a short project kickoff checklist. Summarize the result here.');
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.getByRole('heading', { name: 'Team handoff complete' })).toBeVisible();
   await expect(page.getByText('assigned work to')).toBeVisible();
@@ -59,6 +94,9 @@ try {
   await expect.poll(() => {
     try { return readFileSync(exported, 'utf8').includes('simulated result'); } catch { return false; }
   }).toBe(true);
+  await page.locator('.message').filter({has:page.getByRole('heading', {name:'Team handoff complete'})})
+    .getByRole('button', {name:'Save reply as Markdown'}).click();
+  await expect.poll(() => readFileSync(exported, 'utf8')).toContain('### Team handoff complete');
   if (output) {
     mkdirSync(output, { recursive: true });
     await page.locator('.transcript').evaluate(element => { element.scrollTop = 0; });
@@ -76,7 +114,7 @@ try {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('button', { name: 'Organization', exact: true }).click();
   const chief = page.getByLabel('Chief assistant');
-  await chief.selectOption({ label: 'Rowan' });
+  await chief.selectOption({ label: 'Project researcher · Simulation' });
   const selectedChief = await chief.inputValue();
   await expect(chief).toHaveValue(selectedChief);
   await page.getByRole('button', { name: 'New conversation', exact: true }).first().click();
@@ -84,7 +122,7 @@ try {
   await page.getByRole('button', { name: 'Draft team briefs' }).click();
   const review = page.getByRole('form', { name: 'Review team briefing' });
   await expect(review).toBeVisible();
-  await expect(review.getByText('Mira', { exact: true })).toBeVisible();
+  await expect(review.getByText('Team lead · Simulation', { exact: true })).toBeVisible();
   await expect(page.getByText('Team briefing complete')).toHaveCount(0);
   await review.getByLabel('Role prompt', { exact: true }).fill('Own release verification.');
   await review.getByLabel('Task brief', { exact: true }).fill('Produce edited acceptance checklist.');
@@ -94,6 +132,30 @@ try {
   await expect(page.getByRole('heading', { name: 'Team briefing complete' })).toBeVisible();
   await expect(page.locator('.event-row').getByText('Produce edited acceptance checklist.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  if (process.env.AOM_VERIFY_LOCAL_CODEX === '1') {
+    await expect(page.getByText('Codex connected', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/\d+ models available/)).toBeVisible();
+  }
+  const storage = page.getByRole('region', { name: 'Local storage', exact: true });
+  await expect(storage.getByText(profile, { exact: true })).toBeVisible();
+  await expect(storage.getByRole('button', { name: 'Open data folder' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Compare models' }).click();
+  const talent = page.getByRole('dialog', { name: 'AI talent catalog' });
+  const sol = talent.getByRole('row').filter({ hasText: 'GPT-6.2 Sol' });
+  await expect(sol.getByText('61.5% ± 2.8', { exact: true })).toBeVisible();
+  await expect(sol.getByText('USD 0.40', { exact: true })).toBeVisible();
+  await talent.getByLabel('Total input tokens').fill('200000');
+  await expect(sol.getByText('USD 0.60', { exact: true })).toBeVisible();
+  await talent.getByLabel('Total input tokens').fill('-1');
+  await expect(sol.getByText('—', { exact: true })).toBeVisible();
+  await talent.getByLabel('Role evidence').selectOption('ale');
+  await expect(sol.getByText('41.8%', { exact: true })).toBeVisible();
+  await talent.getByLabel('Benchmark harness').selectOption('Codex');
+  await expect(talent.getByRole('row').filter({ hasText: 'Claude Opus 5.5' })).toHaveCount(0);
+  await expect(talent.getByRole('link', { name: 'Agents’ Last Exam v1.1' })).toHaveAttribute('href', 'https://snorkel.ai/leaderboard/agents-last-exam/');
+  await page.keyboard.press('Escape');
+  await expect(talent).toHaveCount(0);
+  await page.getByLabel('Choose a provider').selectOption('deepseek');
   const deepseek = page.getByRole('region', { name: 'DeepSeek', exact: true });
   if (output) await page.screenshot({ path: resolve(output, 'provider-settings.png'), animations: 'disabled' });
   await deepseek.getByLabel('DeepSeek API key').fill('fixture-desktop-key');
@@ -118,9 +180,9 @@ try {
   await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(740);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.getByRole('button', { name: '@ Team lead' }).click();
-  await page.getByRole('group', { name: 'Choose recipient' }).getByRole('button', { name: /Rowan/ }).click();
+  await page.getByRole('group', { name: 'Choose recipient' }).getByRole('button', { name: /Project researcher/ }).click();
   await page.getByLabel('Private turn').check();
-  await page.getByRole('textbox', { name: 'Message to the team' }).fill('Private note for Rowan');
+  await page.getByRole('textbox', { name: 'Message to the team' }).fill('Private note for the project researcher');
   await page.getByRole('textbox', { name: 'Message to the team' }).press('Enter');
   await expect(page.getByText('Received your message in the simulated workspace.')).toBeVisible();
   if (output) await page.screenshot({ path: resolve(output, 'aom-studio-narrow.png'), animations: 'disabled' });
@@ -142,10 +204,35 @@ try {
   await page.getByRole('button', { name: 'Plan project', exact: true }).click();
   const planner = page.getByRole('dialog', { name: 'Plan project' });
   await expect(planner.getByLabel('Planning model')).toBeVisible();
+  const teamModels = planner.getByRole('group', { name: 'Models available to the proposed team' });
+  await expect(teamModels.getByRole('checkbox', { name: 'Simulation' })).toBeChecked();
+  await teamModels.getByRole('button', { name: 'Clear models' }).click();
+  await expect(planner.getByRole('button', { name: 'Draft organization' })).toBeDisabled();
+  await teamModels.getByRole('button', { name: 'Select all models' }).click();
   await planner.getByRole('button', { name: 'Draft organization' }).click();
   const project = page.getByRole('region', { name: 'Project delivery' });
   await expect(project.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible();
-  await expect(project.getByRole('list', { name: 'Organization chart' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop this conversation', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toHaveCount(0);
+  await expect(project.getByRole('button', { name: 'Cancel project run' })).toHaveCount(0);
+  await project.getByRole('button', { name: 'Compare models' }).click();
+  await page.getByRole('dialog', { name: 'AI talent catalog' }).getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(project.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible();
+  const chart = project.getByRole('list', { name: 'Organization chart' });
+  await expect(chart.getByText('Project manager · Simulation', { exact: true })).toBeVisible();
+  await expect(chart.getByText('Reviewer · Simulation', { exact: true })).toBeVisible();
+  await project.getByText('Edit team and reporting lines', { exact: true }).click();
+  const proposedReviewer = project.getByRole('group', { name: 'Reviewer' });
+  await proposedReviewer.getByLabel('Display name').fill('Release quality desk');
+  await proposedReviewer.getByLabel('Reports to').selectOption('maker');
+  const proposedWriter = project.getByRole('group', { name: 'Writer' });
+  await expect(proposedWriter.getByLabel('Reports to').locator('option[value="reviewer"]')).toHaveCount(0);
+  await expect(chart.getByText('Release quality desk', { exact: true })).toBeVisible();
+  await project.getByText('Edit task assignments', { exact: true }).click();
+  const proposedTask = project.getByLabel('Task owner').first();
+  await proposedTask.selectOption('reviewer');
+  await expect(project.getByRole('combobox', { name: 'Reviewer', exact: true }).first()).toHaveValue('maker');
+  await proposedTask.selectOption('maker');
   await expect(project.getByText('1 agent run', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'deliverable-1.md' })).toHaveCount(0);
   await expect(project.getByLabel('Agent-run budget')).toHaveValue('7');
@@ -155,6 +242,7 @@ try {
   }
   await project.getByRole('button', { name: 'Approve team and budget' }).click();
   await expect(page.getByRole('heading', { name: 'Project delivery complete' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible();
   await expect(project.getByRole('heading', { name: 'Delivered' })).toBeVisible();
   await expect(project.getByText('7 / 7 agent runs')).toBeVisible();
   await expect(page.getByRole('button', { name: 'deliverable-1.md' })).toBeVisible();
@@ -165,12 +253,194 @@ try {
   if (output) await page.screenshot({ path: resolve(output, 'project-delivery.png'), animations: 'disabled' });
   await page.getByRole('button', { name: 'Organization', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Reporting structure' })).toBeVisible();
+  const reviewerRow = page.locator('.roster-person', { has: page.getByRole('heading', { name: 'Release quality desk', exact: true }) });
+  await reviewerRow.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editReviewer = page.getByRole('dialog', { name: 'Member configuration' });
+  const reportsTo = editReviewer.getByLabel('Reports to');
+  await expect(reportsTo.locator('option:checked')).toHaveText('Writer · Simulation');
+  await reportsTo.selectOption('');
+  await editReviewer.getByRole('button', { name: 'Save member' }).click();
 
   await app.close();
   ({ app, page } = await launch());
   await expect(page.getByRole('heading', { name: 'Project delivery complete' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'deliverable-2.md' })).toBeVisible();
-  console.log('Electron UI passed: setup, roster edit, attachment and artifact, simulated dispatch and return, dark mode, persistence, stop/resume, narrow layout, private keyboard send, code copy, saved connection, chief assistant briefing, and project planning, budget approval, bounded rework and delivery after restart.');
+  await page.getByRole('button', { name: 'Organization', exact: true }).click();
+  const topLevelReviewer = page.locator('.roster-chart > li > .roster-person', {
+    has: page.getByRole('heading', { name: 'Release quality desk', exact: true }),
+  });
+  await expect(topLevelReviewer).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByLabel('Interface language').selectOption('zh-CN');
+  await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible();
+  if (output) await page.screenshot({ path: resolve(output, 'chinese-settings.png'), animations: 'disabled' });
+  await app.close();
+  ({ app, page } = await launch());
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await page.getByRole('button', { name: '创建项目', exact: true }).click();
+  const chineseCreate = page.getByRole('dialog', { name: '创建项目' });
+  await chineseCreate.getByLabel('项目名称').fill('中文交付验收');
+  await chineseCreate.getByLabel('使用模拟团队').check();
+  await chineseCreate.getByLabel('从空阵容开始').check();
+  await chineseCreate.getByRole('button', { name: '创建项目', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '团队要完成什么？', exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: '给团队的消息' }).fill('交付软件发布验收清单和交接说明。');
+  await page.getByRole('button', { name: '规划项目', exact: true }).click();
+  const chinesePlanner = page.getByRole('dialog', { name: '规划项目' });
+  await expect(chinesePlanner.getByLabel('项目输出语言')).toHaveValue('zh-CN');
+  await chinesePlanner.getByLabel('项目输出语言').selectOption('en');
+  await chinesePlanner.getByLabel('项目输出语言').selectOption('zh-CN');
+  await chinesePlanner.getByRole('button', { name: '拟定组织' }).click();
+  const chineseProject = page.getByRole('region', { name: '项目交付' });
+  await expect(chineseProject.getByRole('heading', { name: '等待审批' })).toBeVisible();
+  await expect(chineseProject.getByRole('list', { name: '组织图' }).getByText('项目经理 · 模拟')).toBeVisible();
+  await chineseProject.getByRole('button', { name: '审批团队和预算' }).click();
+  await expect(page.getByRole('heading', { name: '项目交付完成' })).toBeVisible();
+  await chineseProject.getByText('组织与任务记录').click();
+  await chineseProject.getByText('独立审核 · 已完成', { exact: true }).first().click();
+  await expect(chineseProject.getByText('要求修改 · 请为每项标准补充明确的验证方法。')).toBeVisible();
+  if (output) await page.screenshot({ path: resolve(output, 'chinese-delivery.png'), animations: 'disabled' });
+  const chineseExport = join(profile, 'chinese-export.md');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, chineseExport);
+  await page.getByRole('button', { name: 'deliverable-1.md' }).click();
+  await expect.poll(() => {
+    try { return readFileSync(chineseExport, 'utf8').includes('审核通过的验收清单'); } catch { return false; }
+  }).toBe(true);
+  const memberRow = page.getByRole('button', { name: '成员操作: 文档撰写员 · 模拟' });
+  await memberRow.click({ button: 'right' });
+  const memberMenu = page.getByRole('menu', { name: '成员操作' });
+  await expect(memberMenu.getByRole('menuitem', { name: '与成员对话' })).toBeFocused();
+  if (output) await page.screenshot({ path: resolve(output, 'member-menu.png'), animations: 'disabled' });
+  await page.keyboard.press('ArrowDown');
+  await expect(memberMenu.getByRole('menuitem', { name: '成员改名' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const rename = page.getByRole('dialog', { name: '成员改名' });
+  await expect(rename.getByLabel('显示名称')).toBeFocused();
+  await rename.getByLabel('显示名称').fill('发布文档专员');
+  await rename.getByRole('button', { name: '保存名称' }).click();
+  const renamedRow = page.getByRole('button', { name: '成员操作: 发布文档专员' });
+  await expect(renamedRow).toBeVisible();
+  await renamedRow.press('Shift+F10');
+  await memberMenu.getByRole('menuitem', { name: '编辑成员' }).click();
+  const memberEditor = page.getByRole('dialog', { name: '成员设置' });
+  await expect(memberEditor.getByLabel('职称', { exact: true })).toHaveValue('文档撰写员');
+  await page.keyboard.press('Escape');
+  await expect(memberEditor).toBeHidden();
+  const teamPanel = page.getByRole('complementary', { name: '团队与任务' });
+  const taskChat = teamPanel.getByRole('button', { name: '与成员对话: 发布文档专员 · 编写交接说明' });
+  await expect(taskChat).toBeVisible();
+  await expect(teamPanel.getByRole('button', { name: /与成员对话.*项目规划员/ })).toHaveCount(0);
+  await taskChat.click();
+  const chatInput = page.getByRole('textbox', { name: '给成员的消息' });
+  await expect(chatInput).toBeFocused();
+  await expect(page.getByText('私密对话', { exact: true })).toBeVisible();
+  await chatInput.fill('请记录这条一对一消息。');
+  await page.getByRole('button', { name: '发送消息' }).click();
+  await expect(page.getByText('Received your message in the simulated workspace.')).toBeVisible();
+  if (output) await page.screenshot({ path: resolve(output, 'member-conversation.png'), animations: 'disabled' });
+  await renamedRow.click({ button: 'right' });
+  await memberMenu.getByRole('menuitem', { name: '与成员对话' }).click();
+  await expect(chatInput).toBeFocused();
+  const directThread = page.getByRole('button', { name: '发布文档专员', exact: true });
+  await expect(directThread).toHaveCount(1);
+  await app.close();
+  ({ app, page } = await launch());
+  await expect(page.getByRole('button', { name: '发布文档专员', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('main').getByText('请记录这条一对一消息。', { exact: true })).toBeVisible();
+  const image = join(profile, 'example.png');
+  const png = await app.evaluate(({ nativeImage }) => nativeImage.createFromBitmap(
+    Buffer.from([0, 0, 255, 255]), { width: 1, height: 1 },
+  ).toPNG().toString('base64'));
+  writeFileSync(image, Buffer.from(png, 'base64'));
+  await app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+  }, image);
+  await page.getByRole('button', { name: '附加文件或图片' }).click();
+  await expect(page.locator('.attached img')).toBeVisible();
+  await page.getByRole('button', { name: '发送消息' }).click();
+  await expect(page.getByRole('button', { name: 'example.png', exact: true })).toBeVisible();
+  await expect(page.locator('.transcript img.attachment-preview')).toBeVisible();
+  if (output) await page.screenshot({ path: resolve(output, 'image-attachment.png'), animations: 'disabled' });
+  if (fakeAudio) {
+    await page.getByRole('button', { name: '录音转文字' }).click();
+    await expect(page.getByText('录音中…', { exact: true })).toBeVisible({ timeout: 15000 });
+    await new Promise(resolve => setTimeout(resolve, 9000));
+    await page.getByRole('button', { name: '停止录音并转写' }).click();
+    await expect(page.getByRole('textbox', { name: '给成员的消息' })).toHaveValue(/what your country can do/i, { timeout: 45000 });
+    await expect(page.locator('.transcript').getByText(/what your country can do/i)).toHaveCount(0);
+    if (output) await page.screenshot({ path: resolve(output, 'dictation.png'), animations: 'disabled' });
+  }
+  const sidebar = page.getByRole('complementary', { name: '项目和对话' });
+  const projectEntry = sidebar.getByRole('button', { name: '中文交付验收', exact: true });
+  await projectEntry.click({ button: 'right' });
+  const projectMenu = page.getByRole('menu', { name: '项目操作' });
+  await expect(projectMenu.getByRole('menuitem')).toHaveCount(4);
+  if (output) await page.screenshot({ path: resolve(output, 'sidebar-project-menu.png'), animations: 'disabled' });
+  await projectMenu.getByRole('menuitem', { name: '置顶项目' }).click();
+  await expect(sidebar.getByText('置顶项目', { exact: true })).toBeVisible();
+  await projectEntry.press('Shift+F10');
+  await projectMenu.getByRole('menuitem', { name: '分区' }).click();
+  await page.getByRole('menu', { name: '分区' }).getByRole('menuitem', { name: '新建分区' }).click();
+  const sectionDialog = page.getByRole('dialog', { name: '新建分区' });
+  await sectionDialog.getByLabel('分区').fill('发布测试');
+  await sectionDialog.getByRole('button', { name: '保存修改' }).click();
+  await expect(sectionDialog).toBeHidden();
+  await projectEntry.click({ button: 'right' });
+  await projectMenu.getByRole('menuitem', { name: '取消置顶项目' }).click();
+  await expect(sidebar.getByText('发布测试')).toBeVisible();
+  await projectEntry.click({ button: 'right' });
+  await projectMenu.getByRole('menuitem', { name: '项目设置' }).click();
+  const settingsDialog = page.getByRole('dialog', { name: '项目设置' });
+  await settingsDialog.getByLabel('项目名称').fill('中文发布验收');
+  await settingsDialog.getByRole('button', { name: '保存修改' }).click();
+  const updatedProject = sidebar.getByRole('button', { name: '中文发布验收', exact: true });
+  await expect(updatedProject).toBeVisible();
+  const directEntry = sidebar.getByRole('button', { name: '发布文档专员', exact: true });
+  await directEntry.click({ button: 'right' });
+  await page.getByRole('menu', { name: '对话操作' }).getByRole('menuitem', { name: '对话设置' }).click();
+  const conversationSettings = page.getByRole('dialog', { name: '对话设置' });
+  await conversationSettings.getByRole('button', { name: /对话模型/ }).click();
+  await expect(conversationSettings.getByLabel('对话模型')).toBeEnabled();
+  await conversationSettings.getByLabel('对话模型').selectOption({ index: 1 });
+  await expect(conversationSettings.getByLabel('对话模型')).toHaveValue('[\"mock\",\"\"]');
+  await conversationSettings.getByRole('button', { name: '关闭' }).click();
+  await expect(page.locator('.composer').getByRole('button', { name: /对话模型/ })).toContainText('模拟');
+  await directEntry.click({ button: 'right' });
+  await page.getByRole('menu', { name: '对话操作' }).getByRole('menuitem', { name: '重命名对话' }).click();
+  const renameChat = page.getByRole('dialog', { name: '重命名对话' });
+  await renameChat.getByLabel('对话名称').fill('验收成员对话');
+  await renameChat.getByRole('button', { name: '保存修改' }).click();
+  const updatedChat = sidebar.getByRole('button', { name: '验收成员对话', exact: true });
+  await expect(updatedChat).toBeVisible();
+  await updatedChat.click({ button: 'right' });
+  await page.getByRole('menu', { name: '对话操作' }).getByRole('menuitem', { name: '归档对话' }).click();
+  await expect(updatedChat).toHaveCount(0);
+  await updatedProject.click({ button: 'right' });
+  await projectMenu.getByRole('menuitem', { name: '从侧栏移除' }).click();
+  await expect(updatedProject).toHaveCount(0);
+  await sidebar.getByRole('button', { name: '设置', exact: true }).click();
+  const archive = page.getByRole('region', { name: '归档与移除' });
+  await archive.getByRole('button', { name: '恢复项目' }).click();
+  await archive.getByRole('button', { name: '恢复对话' }).click();
+  await updatedProject.click();
+  await updatedChat.click();
+  await expect(page.getByRole('main').getByText('请记录这条一对一消息。', { exact: true })).toBeVisible();
+  await sidebar.getByRole('button', { name: '新建对话', exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: '团队要完成什么？', exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: '给团队的消息' }).fill('测试停止按钮。');
+  await page.getByRole('button', { name: '规划项目', exact: true }).click();
+  await page.getByRole('dialog', { name: '规划项目' }).getByRole('button', { name: '拟定组织' }).click();
+  const cancelledProject = page.getByRole('region', { name: '项目交付' });
+  await expect(cancelledProject.getByRole('heading', { name: '等待审批' })).toBeVisible();
+  const stopCurrent = page.getByRole('button', { name: '停止当前对话', exact: true });
+  if (output) await page.screenshot({ path: resolve(output, 'composer-stop.png'), animations: 'disabled' });
+  await stopCurrent.click();
+  await expect(cancelledProject.getByRole('heading', { name: '已取消' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '发送消息', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '恢复团队运行', exact: true })).toHaveCount(0);
+  console.log('Electron UI passed: setup, roster edit, attachment and artifact, simulated dispatch and return, dark mode, persistence, stop/resume, narrow layout, private keyboard send, code copy, saved connection, chief assistant briefing, and project planning, budget approval, bounded rework and delivery after restart, and team member menu, rename, detailed editing, opening a chat from a task, private conversation persistence, local storage, sidebar actions and scoped composer cancellation.');
 } finally {
   await app.close();
   rmSync(profile, { recursive: true, force: true });

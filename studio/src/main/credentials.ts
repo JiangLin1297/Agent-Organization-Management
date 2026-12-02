@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { safeStorage } from 'electron';
 import { z } from 'zod';
 import { modelId } from '../shared/domain.js';
-import type { Provider, ProviderConfig } from '../shared/connections.js';
+import { localEndpoint, type Provider, type ProviderConfig } from '../shared/connections.js';
 
-const stored = z.object({ key: z.string().min(1), model: modelId, additionalModels: z.array(modelId).max(12).optional() });
+const stored = z.object({ key: z.string().max(1024), model: modelId, additionalModels: z.array(modelId).max(12).optional(), endpoint: z.string().max(500).refine(localEndpoint).optional() });
 type Encryption = {
   available(): boolean;
   encrypt(text: string): Buffer;

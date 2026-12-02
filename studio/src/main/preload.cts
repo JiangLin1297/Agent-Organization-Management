@@ -10,3 +10,5 @@ const api: DesktopApi = {
   },
 };
 contextBridge.exposeInMainWorld('aom', api);
+
+contextBridge.exposeInMainWorld('aomDesktop', true);
